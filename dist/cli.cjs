@@ -116056,6 +116056,12 @@ var POSTMAN_ENDPOINT_PROFILES = {
     workerBaseUrl: "https://catalog-admin.postman-account2009.workers.dev"
   }
 };
+var EU_PROD_ENDPOINTS = {
+  apiBaseUrl: "https://api.eu.postman.com",
+  bifrostBaseUrl: "https://bifrost-premium-https.gw.eu.postman.com",
+  fallbackBaseUrl: "https://go.eu.postman.co/_api",
+  iapubBaseUrl: "https://iapub.eu.postman.co"
+};
 var EMULATOR_PROFILE_ENV = "POSTMAN_TEST_EMULATOR_PROFILE";
 var EMULATOR_PROFILE_NAME = "emulator";
 var ENDPOINT_OVERRIDE_ENV = {
@@ -116118,7 +116124,7 @@ function resolvePostmanEndpointProfile(stack, region = "us", env = process.env) 
   if (stack === "beta" && region !== "us") {
     throw new Error("postman-region=eu is only supported with postman-stack=prod");
   }
-  const profile = region === "eu" ? { ...POSTMAN_ENDPOINT_PROFILES[stack], apiBaseUrl: "https://api.eu.postman.com" } : POSTMAN_ENDPOINT_PROFILES[stack];
+  const profile = region === "eu" ? { ...POSTMAN_ENDPOINT_PROFILES[stack], ...EU_PROD_ENDPOINTS } : POSTMAN_ENDPOINT_PROFILES[stack];
   const profileName = readEndpointEnv(env, EMULATOR_PROFILE_ENV);
   if (!profileName) {
     assertNoUnarmedOverrides(env);
