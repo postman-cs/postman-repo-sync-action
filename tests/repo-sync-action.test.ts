@@ -4235,6 +4235,46 @@ describe('state ownership persistence', () => {
     }
   });
 
+  it.each([
+    ['prod', 'us', 'https://go.postman.co'],
+    ['prod', 'eu', 'https://go.eu.postman.co'],
+    ['beta', 'us', 'https://go.postman-beta.co']
+  ] as const)('emits %s+%s spec-version-url using %s', async (postmanStack, postmanRegion, expectedOrigin) => {
+    const postman = {
+      ...makePostman(),
+      tagSpecVersion: vi.fn().mockResolvedValue({ id: 'tag-1', name: 'v1.0.0' })
+    };
+    process.env.POSTMAN_BRANCH_DECISION = JSON.stringify({
+      tier: 'canonical', strategy: 'publish-gate', canonicalBranch: 'main', reason: 'test',
+      identity: { provider: 'github', headBranch: 'main', headSha: 'abc123456789', refKind: 'default-branch', isPrContext: false, isForkPr: false }
+    });
+    try {
+      const result = await runRepoSync(createInputs({
+        branchStrategy: 'publish-gate',
+        specId: 'spec-1',
+        environments: [],
+        generateCiWorkflow: false,
+        postmanStack,
+        postmanRegion,
+        postmanWebBase: undefined
+      }), {
+        core: createCoreStub().core,
+        postman,
+        internalIntegration: {
+          associateSystemEnvironments: vi.fn(),
+          connectWorkspaceToRepository: vi.fn().mockResolvedValue(undefined),
+          findWorkspaceForRepo: vi.fn().mockResolvedValue({ state: 'free' })
+        },
+        repoMutation: makeRepoMutation()
+      });
+      expect(result['spec-version-url']).toBe(
+        `${expectedOrigin}/workspace/ws-123/specification/spec-1?tagId=tag-1&versionLabel=v1.0.0`
+      );
+    } finally {
+      delete process.env.POSTMAN_BRANCH_DECISION;
+    }
+  });
+
   it('warns on Spec Hub 409 when listSpecVersionTags fails and preserves create plus lookup causes', async () => {
     const conflict = Object.assign(new Error('tag already exists'), { status: 409 });
     const postman = {

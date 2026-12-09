@@ -1,4 +1,4 @@
-import { HttpError, type AccessTokenGatewayClient } from '@postman-cs/automation-core';
+import { HttpError, POSTMAN_ENDPOINTS, type AccessTokenGatewayClient } from '@postman-cs/automation-core';
 import { createSecretMasker, type SecretMasker } from '../secrets.js';
 import { POSTMAN_ENDPOINT_PROFILES } from './base-urls.js';
 import { getMemoizedSessionIdentity } from './credential-identity.js';
@@ -35,12 +35,14 @@ export interface InternalIntegrationAdapterOptions {
    * static `accessToken` when omitted.
    */
   getAccessToken?: () => string;
+  apiBaseUrl?: string;
   backend: string;
   bifrostBaseUrl?: string;
   fetchImpl?: typeof fetch;
   orgMode?: boolean;
   secretMasker?: SecretMasker;
   teamId: string;
+  webBaseUrl?: string;
   workerBaseUrl?: string;
   /** First-party gateway used by the default api-catalog association route. */
   gateway?: AccessTokenGatewayClient;
@@ -91,11 +93,13 @@ function extractDuplicateWorkspaceId(body: string): string | undefined {
 class BifrostInternalIntegrationAdapter implements InternalIntegrationAdapter {
   private readonly accessToken: string;
   private readonly getAccessToken?: () => string;
+  private readonly apiBaseUrl: string;
   private readonly bifrostBaseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly orgMode: boolean;
   private readonly secretMasker: SecretMasker;
   private readonly teamId: string;
+  private readonly webBaseUrl: string;
   private readonly workerBaseUrl: string;
   private readonly gateway?: AccessTokenGatewayClient;
   private readonly appVersionProvider: PostmanAppVersionProvider;
@@ -103,15 +107,20 @@ class BifrostInternalIntegrationAdapter implements InternalIntegrationAdapter {
   constructor(options: InternalIntegrationAdapterOptions) {
     this.accessToken = String(options.accessToken || '').trim();
     this.getAccessToken = options.getAccessToken;
+    this.apiBaseUrl = String(
+      options.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl
+    ).replace(/\/+$/, '');
     this.bifrostBaseUrl = String(
       options.bifrostBaseUrl || POSTMAN_ENDPOINT_PROFILES.prod.bifrostBaseUrl
     ).replace(/\/+$/, '');
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.orgMode = options.orgMode ?? false;
     this.teamId = String(options.teamId || '').trim();
+    this.webBaseUrl = String(
+      options.webBaseUrl || POSTMAN_ENDPOINTS.prod.us.webBaseUrl
+    ).replace(/\/+$/, '');
     this.workerBaseUrl = String(
-      options.workerBaseUrl ||
-        'https://catalog-admin.postman-account2009.workers.dev'
+      options.workerBaseUrl || POSTMAN_ENDPOINT_PROFILES.prod.workerBaseUrl
     ).replace(/\/+$/, '');
     this.gateway = options.gateway;
     this.appVersionProvider = options.appVersionProvider ?? defaultPostmanAppVersionProvider;
@@ -143,6 +152,7 @@ class BifrostInternalIntegrationAdapter implements InternalIntegrationAdapter {
     const session = getMemoizedSessionIdentity();
     return {
       operation,
+      apiBaseUrl: this.apiBaseUrl,
       hasAccessToken: Boolean(this.currentToken()),
       sessionTeamId: session?.teamId,
       sessionRoles: session?.roles,
@@ -514,7 +524,7 @@ class BifrostInternalIntegrationAdapter implements InternalIntegrationAdapter {
     if (workspaceName) {
       return (
         `${base} That workspace is "${workspaceName}" ` +
-        `(https://go.postman.co/workspace/${existingWorkspaceId}). ` +
+        `(${this.webBaseUrl}/workspace/${existingWorkspaceId}). ` +
         `To reuse it, pass workspace-id: ${existingWorkspaceId} or set the ` +
         'POSTMAN_WORKSPACE_ID repository variable to it. To link this workspace ' +
         `instead, disconnect the repository from "${workspaceName}" in Workspace ` +

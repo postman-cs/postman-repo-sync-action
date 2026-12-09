@@ -1,3 +1,4 @@
+import { POSTMAN_ENDPOINTS } from '@postman-cs/automation-core';
 import type { SecretMasker } from '../secrets.js';
 import { __resetPmakDiagnosticMemo, inspectPmakIdentity } from './pmak-diagnostics.js';
 import type { RetryEvent } from './token-provider.js';
@@ -56,6 +57,7 @@ export interface CrossCheckResult {
 }
 
 export interface CrossCheckIdentitiesArgs {
+  apiBaseUrl?: string;
   pmak?: CredentialIdentity;
   session?: CredentialIdentity;
   workspaceTeamId?: string;
@@ -434,10 +436,11 @@ export function crossCheckIdentities(args: CrossCheckIdentitiesArgs): CrossCheck
   if (pmakTeamId && sessionTeamId && pmakTeamId !== sessionTeamId) {
     const level = args.mode === 'enforce' ? 'fail' : 'note';
     const lead = level === 'fail' ? 'credential preflight FAILED' : 'credential preflight note';
+    const apiBase = String(args.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, '');
     const fix =
       level === 'fail'
         ? 'Use one credential pair from a single parent org: re-mint the access token from the same parent org as postman-api-key ' +
-          "(postman-resolve-service-token-action, or POST https://api.getpostman.com/service-account-tokens with that team's PMAK), " +
+          `(postman-resolve-service-token-action, or POST ${apiBase}/service-account-tokens with that team's PMAK), ` +
           'or set postman-api-key to the matching parent org.'
         : 'Use one credential pair from a single parent org. Set credential-preflight: enforce to fail the run on this condition.';
     return {
@@ -551,10 +554,11 @@ export async function runCredentialPreflight(args: RunCredentialPreflightArgs): 
     // invalid token from a transient iapub outage, and under `enforce` fail closed
     // rather than degrading into a create path that later 403s with a misleading
     // "not authorized" instead of the real cause.
+    const apiBase = String(args.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, '');
     const failure = getSessionResolutionFailure();
     const detail =
       failure === 'auth'
-        ? 'the access token was rejected by iapub (401/403), so it is invalid or expired. Re-mint it with postman-resolve-service-token-action (or POST https://api.getpostman.com/service-account-tokens) and re-run.'
+        ? `the access token was rejected by iapub (401/403), so it is invalid or expired. Re-mint it with postman-resolve-service-token-action (or POST ${apiBase}/service-account-tokens) and re-run.`
         : 'iapub was unreachable after retries (network or 5xx). This is usually transient; re-run the job.';
     const base =
       'postman: credential preflight could not resolve the access-token session identity from iapub: ' +
@@ -573,6 +577,7 @@ export async function runCredentialPreflight(args: RunCredentialPreflightArgs): 
   }
 
   const result = crossCheckIdentities({
+    apiBaseUrl: args.apiBaseUrl,
     pmak,
     session,
     workspaceTeamId: args.workspaceTeamId,

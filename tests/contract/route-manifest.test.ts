@@ -27,7 +27,8 @@ const EXTRACTION_CONFIG = {
     baseUrl: 'github-api',
     'probeSessionIdentity:baseUrl': 'iapub',
     'this.workerBaseUrl': 'catalog-admin',
-    'this.apiBaseUrl': 'postman-api'
+    'this.apiBaseUrl': 'postman-api',
+    'POSTMAN_ENDPOINTS.prod.us.appVersionBaseUrl': 'dl.pstmn.io'
   },
   allowedPassthroughs: [
     {

@@ -116035,49 +116035,914 @@ async function writeSplitCollection(v3, outputDir) {
   await pruneEmptyDirs(outputDir);
 }
 
-// src/lib/postman/base-urls.ts
-var POSTMAN_ENDPOINT_PROFILES = {
-  prod: {
-    apiBaseUrl: "https://api.getpostman.com",
-    bifrostBaseUrl: "https://bifrost-premium-https-v4.gw.postman.com",
-    fallbackBaseUrl: "https://go.postman.co/_api",
-    cliInstallUrl: "https://dl-cli.pstmn.io/install/unix.sh",
-    cliWindowsInstallUrl: "https://dl-cli.pstmn.io/install/win64.ps1",
-    iapubBaseUrl: "https://iapub.postman.co",
-    workerBaseUrl: "https://catalog-admin.postman-account2009.workers.dev"
-  },
-  beta: {
-    apiBaseUrl: "https://api.getpostman-beta.com",
-    bifrostBaseUrl: "https://bifrost-https-v4.gw.postman-beta.com",
-    fallbackBaseUrl: "https://go.postman-beta.co/_api",
-    cliInstallUrl: "https://dl-cli.pstmn-beta.io/install/unix.sh",
-    cliWindowsInstallUrl: "https://dl-cli.pstmn-beta.io/install/win64.ps1",
-    iapubBaseUrl: "https://iapub.postman.co",
-    workerBaseUrl: "https://catalog-admin.postman-account2009.workers.dev"
+// node_modules/@postman-cs/automation-core/dist/ci-context.js
+function norm(value) {
+  const trimmed = (value ?? "").trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
+function detectEventTrigger(env = process.env) {
+  const ghEvent = norm(env.GITHUB_EVENT_NAME)?.toLowerCase();
+  if (ghEvent) {
+    if (ghEvent === "push")
+      return "push";
+    if (ghEvent === "pull_request" || ghEvent === "pull_request_target")
+      return "pull_request";
+    if (ghEvent === "schedule")
+      return "schedule";
+    if (ghEvent === "workflow_dispatch" || ghEvent === "repository_dispatch")
+      return "manual";
+    return "other";
+  }
+  const glSource = norm(env.CI_PIPELINE_SOURCE)?.toLowerCase();
+  if (glSource) {
+    if (glSource === "push")
+      return "push";
+    if (glSource === "merge_request_event")
+      return "pull_request";
+    if (glSource === "schedule")
+      return "schedule";
+    if (glSource === "web" || glSource === "api" || glSource === "trigger" || glSource === "pipeline") {
+      return "manual";
+    }
+    return "other";
+  }
+  if (norm(env.BITBUCKET_PR_ID))
+    return "pull_request";
+  if (norm(env.CI) || norm(env.BUILD_BUILDID) || norm(env.JENKINS_URL) || norm(env.TEAMCITY_VERSION)) {
+    return "other";
+  }
+  return "unknown";
+}
+function detectRunnerOs(env = process.env) {
+  const runnerOs = norm(env.RUNNER_OS)?.toLowerCase();
+  if (runnerOs === "linux")
+    return "linux";
+  if (runnerOs === "macos")
+    return "macos";
+  if (runnerOs === "windows")
+    return "windows";
+  const platform2 = typeof process !== "undefined" ? process.platform : void 0;
+  if (platform2 === "linux")
+    return "linux";
+  if (platform2 === "darwin")
+    return "macos";
+  if (platform2 === "win32")
+    return "windows";
+  return "unknown";
+}
+function detectCiContext(env = process.env) {
+  const provider = detectCiProviderContext(env);
+  return {
+    ...provider,
+    eventTrigger: detectEventTrigger(env),
+    runnerOs: detectRunnerOs(env)
+  };
+}
+function detectCiProviderContext(env = process.env) {
+  if (norm(env.GITHUB_ACTIONS)) {
+    const runnerEnv = norm(env.RUNNER_ENVIRONMENT);
+    const runnerKind = runnerEnv === "github-hosted" ? "hosted" : runnerEnv === "self-hosted" ? "self-hosted" : "unknown";
+    return {
+      ciProvider: "github",
+      runId: norm(env.GITHUB_RUN_ID),
+      runnerKind
+    };
+  }
+  if (norm(env.GITLAB_CI)) {
+    return {
+      ciProvider: "gitlab",
+      runId: norm(env.CI_PIPELINE_ID) ?? norm(env.CI_PIPELINE_IID),
+      runnerKind: "unknown"
+    };
+  }
+  if (norm(env.CIRCLECI)) {
+    return {
+      ciProvider: "circleci",
+      runId: norm(env.CIRCLE_WORKFLOW_ID) ?? norm(env.CIRCLE_BUILD_NUM),
+      runnerKind: "unknown"
+    };
+  }
+  if (norm(env.BUILDKITE)) {
+    const computeType = norm(env.BUILDKITE_COMPUTE_TYPE);
+    const runnerKind = computeType === "hosted" ? "hosted" : computeType === "self-hosted" ? "self-hosted" : "unknown";
+    return {
+      ciProvider: "buildkite",
+      runId: norm(env.BUILDKITE_BUILD_ID) ?? norm(env.BUILDKITE_BUILD_NUMBER),
+      runnerKind
+    };
+  }
+  if (norm(env.TF_BUILD)) {
+    return {
+      ciProvider: "azure",
+      runId: norm(env.BUILD_BUILDID),
+      runnerKind: "unknown"
+    };
+  }
+  if (norm(env.CODEBUILD_BUILD_ID)) {
+    return {
+      ciProvider: "codebuild",
+      runId: norm(env.CODEBUILD_BUILD_ID),
+      runnerKind: "unknown"
+    };
+  }
+  if (norm(env.BITBUCKET_BUILD_NUMBER)) {
+    return {
+      ciProvider: "bitbucket",
+      runId: norm(env.BITBUCKET_BUILD_NUMBER),
+      runnerKind: "unknown"
+    };
+  }
+  if (norm(env.TEAMCITY_VERSION)) {
+    return {
+      ciProvider: "teamcity",
+      runId: norm(env.BUILD_NUMBER),
+      runnerKind: "self-hosted"
+    };
+  }
+  if (norm(env.HARNESS_BUILD_ID)) {
+    return {
+      ciProvider: "harness",
+      runId: norm(env.HARNESS_EXECUTION_ID) ?? norm(env.HARNESS_BUILD_ID),
+      runnerKind: "unknown"
+    };
+  }
+  if (norm(env.JENKINS_URL)) {
+    return {
+      ciProvider: "jenkins",
+      runId: norm(env.BUILD_ID) ?? norm(env.BUILD_NUMBER) ?? norm(env.BUILD_TAG),
+      runnerKind: "self-hosted"
+    };
+  }
+  if (norm(env.ATC_EXTERNAL_URL) || norm(env.BUILD_ID) && norm(env.BUILD_PIPELINE_NAME)) {
+    return {
+      ciProvider: "concourse",
+      runId: norm(env.BUILD_ID) ?? norm(env.BUILD_NAME),
+      runnerKind: "self-hosted"
+    };
+  }
+  if (norm(env.CI)) {
+    return { ciProvider: "other", runnerKind: "unknown" };
+  }
+  return { ciProvider: "unknown", runnerKind: "unknown" };
+}
+
+// node_modules/@postman-cs/automation-core/dist/repo-context.js
+function normalize(value) {
+  const trimmed = (value ?? "").trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
+function normalizeRepoUrl(url) {
+  const raw = normalize(url);
+  if (!raw) {
+    return void 0;
+  }
+  const sshMatch = raw.match(/^git@([^:]+):(.+?)(?:\.git)?$/);
+  if (sshMatch) {
+    const host = sshMatch[1];
+    const path6 = sshMatch[2];
+    return `https://${host}/${path6}`;
+  }
+  return raw.replace(/\.git$/, "");
+}
+function parseProvider(explicitProvider, repoUrl, env) {
+  const explicit = normalize(explicitProvider)?.toLowerCase();
+  if (explicit === "github" || explicit === "gitlab" || explicit === "bitbucket" || explicit === "azure-devops") {
+    return explicit;
+  }
+  const url = (repoUrl ?? "").toLowerCase();
+  if (url.includes("github")) {
+    return "github";
+  }
+  if (url.includes("gitlab")) {
+    return "gitlab";
+  }
+  if (url.includes("bitbucket")) {
+    return "bitbucket";
+  }
+  if (url.includes("dev.azure.com") || url.includes("visualstudio.com")) {
+    return "azure-devops";
+  }
+  if (normalize(env.GITHUB_REPOSITORY)) {
+    return "github";
+  }
+  if (normalize(env.CI_PROJECT_PATH) || normalize(env.GITLAB_CI)) {
+    return "gitlab";
+  }
+  if (normalize(env.BITBUCKET_REPO_SLUG)) {
+    return "bitbucket";
+  }
+  if (normalize(env.BUILD_REPOSITORY_URI)) {
+    return "azure-devops";
+  }
+  return "unknown";
+}
+function classifyRefKind(env = process.env) {
+  const githubRefType = normalize(env.GITHUB_REF_TYPE)?.toLowerCase();
+  const githubRef = normalize(env.GITHUB_REF);
+  const azureRef = normalize(env.BUILD_SOURCEBRANCH);
+  if (githubRefType === "tag" || githubRef?.startsWith("refs/tags/") || normalize(env.CI_COMMIT_TAG) || normalize(env.BITBUCKET_TAG) || azureRef?.startsWith("refs/tags/")) {
+    return "tag";
+  }
+  const githubRefName = normalize(env.GITHUB_REF_NAME);
+  const githubDefault = normalize(env.GITHUB_DEFAULT_BRANCH);
+  if (githubRefName && githubDefault) {
+    return githubRefName === githubDefault ? "default-branch" : "branch";
+  }
+  const gitlabRef = normalize(env.CI_COMMIT_REF_NAME);
+  const gitlabDefault = normalize(env.CI_DEFAULT_BRANCH);
+  if (gitlabRef && gitlabDefault) {
+    return gitlabRef === gitlabDefault ? "default-branch" : "branch";
+  }
+  if (githubRefName || githubRef?.startsWith("refs/heads/") || gitlabRef || normalize(env.BITBUCKET_BRANCH) || normalize(env.BUILD_SOURCEBRANCHNAME) || azureRef?.startsWith("refs/heads/")) {
+    return "branch";
+  }
+  return "unknown";
+}
+function detectRepoContext(input, env = process.env) {
+  const repoUrl = normalizeRepoUrl(input.repoUrl) ?? normalizeRepoUrl(env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}` : void 0) ?? normalizeRepoUrl(env.CI_PROJECT_URL) ?? normalizeRepoUrl(env.BITBUCKET_GIT_HTTP_ORIGIN) ?? normalizeRepoUrl(env.BUILD_REPOSITORY_URI);
+  const repoSlug = normalize(input.repoSlug) ?? normalize(env.GITHUB_REPOSITORY) ?? normalize(env.CI_PROJECT_PATH) ?? (env.BITBUCKET_WORKSPACE && env.BITBUCKET_REPO_SLUG ? normalize(`${env.BITBUCKET_WORKSPACE}/${env.BITBUCKET_REPO_SLUG}`) : void 0) ?? normalize(env.BUILD_REPOSITORY_NAME);
+  const ref2 = normalize(input.ref) ?? normalize(env.GITHUB_REF_NAME) ?? normalize(env.CI_COMMIT_REF_NAME) ?? normalize(env.BITBUCKET_BRANCH) ?? normalize(env.BUILD_SOURCEBRANCHNAME);
+  const sha = normalize(input.sha) ?? normalize(env.GITHUB_SHA) ?? normalize(env.CI_COMMIT_SHA) ?? normalize(env.BITBUCKET_COMMIT) ?? normalize(env.BUILD_SOURCEVERSION);
+  const provider = parseProvider(input.gitProvider, repoUrl, env);
+  const refKind = classifyRefKind(env);
+  return {
+    provider,
+    repoUrl,
+    repoSlug,
+    ref: ref2,
+    sha,
+    refKind
+  };
+}
+
+// node_modules/@postman-cs/automation-core/dist/telemetry.js
+var import_node_crypto = require("node:crypto");
+var import_undici2 = __toESM(require_undici(), 1);
+var SCHEMA_VERSION = 3;
+var DEFAULT_TIMEOUT_MS = 1500;
+var DEFAULT_ENDPOINT = "https://events.pm-cse.dev/v1/events";
+var proxyDispatcher;
+function getProxyDispatcher() {
+  return proxyDispatcher ??= new import_undici2.EnvHttpProxyAgent();
+}
+function resolveActionVersion(explicit, env = process.env) {
+  if (explicit) {
+    return explicit;
+  }
+  const ref2 = env.GITHUB_ACTION_REF?.trim();
+  if (ref2) {
+    return ref2;
+  }
+  return typeof __ACTION_VERSION__ !== "undefined" && __ACTION_VERSION__ ? __ACTION_VERSION__ : "unknown";
+}
+function telemetryDisabled(env) {
+  const flag = String(env.POSTMAN_ACTIONS_TELEMETRY ?? "").trim().toLowerCase();
+  if (flag === "off" || flag === "0" || flag === "false" || flag === "no") {
+    return true;
+  }
+  const dnt = String(env.DO_NOT_TRACK ?? "").trim().toLowerCase();
+  if (dnt && dnt !== "0" && dnt !== "false") {
+    return true;
+  }
+  return false;
+}
+function sha256(value) {
+  return (0, import_node_crypto.createHash)("sha256").update(value).digest("hex");
+}
+function accountTypeFromConsumer(consumerType) {
+  const t2 = (consumerType ?? "").trim().toLowerCase();
+  if (!t2) {
+    return "unknown";
+  }
+  return t2 === "service_account" ? "service" : "user";
+}
+var noticeShown = false;
+function maybeNotice(logger) {
+  if (noticeShown || !logger) {
+    return;
+  }
+  noticeShown = true;
+  logger.info("note: postman-actions sends anonymous usage data (team id, action, CI provider, account type, run trigger, runner OS). Disable with POSTMAN_ACTIONS_TELEMETRY=off or DO_NOT_TRACK=1.");
+}
+function buildTelemetryEvent(params) {
+  const { action, actionVersion, teamId, accountType, outcome, env, now } = params;
+  const ci = detectCiContext(env);
+  const repo = detectRepoContext({}, env);
+  const repoSlug = repo.repoSlug;
+  const repoSource = repoSlug ?? repo.repoUrl;
+  const owner = repoSlug && repoSlug.includes("/") ? repoSlug.split("/")[0] : void 0;
+  return {
+    schema_version: SCHEMA_VERSION,
+    event: "completion",
+    action,
+    action_version: actionVersion || "unknown",
+    team_id: teamId,
+    ci_provider: ci.ciProvider,
+    git_provider: repo.provider,
+    run_id: ci.runId,
+    runner_kind: ci.runnerKind,
+    repo_id: repoSource ? sha256(repoSource) : void 0,
+    org_id: owner ? sha256(owner) : void 0,
+    account_type: accountType,
+    event_trigger: ci.eventTrigger,
+    runner_os: ci.runnerOs,
+    ref_kind: repo.refKind,
+    outcome,
+    ts: now()
+  };
+}
+async function send(event, options) {
+  const env = options.env ?? process.env;
+  const endpoint = options.endpoint ?? env.POSTMAN_ACTIONS_TELEMETRY_ENDPOINT ?? DEFAULT_ENDPOINT;
+  const transport = options.transport ?? import_undici2.fetch;
+  const dispatcher = options.dispatcher ?? getProxyDispatcher();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  timer.unref?.();
+  const init = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(event),
+    signal: controller.signal
+  };
+  init.dispatcher = dispatcher;
+  try {
+    await transport(endpoint, init);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function createTelemetryContext(options) {
+  const env = options.env ?? process.env;
+  const now = options.now ?? Date.now;
+  const actionVersion = resolveActionVersion(options.actionVersion, env);
+  let teamId = "";
+  let accountType = "unknown";
+  let emitted = false;
+  return {
+    setTeamId(value) {
+      if (value) {
+        teamId = String(value);
+      }
+    },
+    setAccountType(consumerType) {
+      accountType = accountTypeFromConsumer(consumerType);
+    },
+    emitCompletion(outcome) {
+      if (emitted) {
+        return;
+      }
+      emitted = true;
+      try {
+        if (telemetryDisabled(env) || !teamId) {
+          return;
+        }
+        const event = buildTelemetryEvent({
+          action: options.action,
+          actionVersion,
+          teamId,
+          accountType,
+          outcome,
+          env,
+          now
+        });
+        maybeNotice(options.logger);
+        void send(event, options).catch(() => {
+        });
+      } catch {
+      }
+    }
+  };
+}
+
+// node_modules/@postman-cs/automation-core/dist/logger.js
+var LEVEL_ORDER = {
+  debug: 10,
+  info: 20,
+  warning: 30,
+  error: 40
+};
+function defaultCorrelationId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+function resolveLogLevel(env = process.env) {
+  const explicit = String(env.POSTMAN_ACTIONS_LOG_LEVEL ?? "").trim().toLowerCase();
+  if (explicit === "debug" || explicit === "trace" || explicit === "verbose")
+    return "debug";
+  if (explicit === "info")
+    return "info";
+  if (explicit === "warn" || explicit === "warning")
+    return "warning";
+  if (explicit === "error" || explicit === "quiet")
+    return "error";
+  if (isTruthyFlag(env.RUNNER_DEBUG) || isTruthyFlag(env.ACTIONS_STEP_DEBUG))
+    return "debug";
+  if (isTruthyFlag(env.POSTMAN_ACTIONS_DEBUG))
+    return "debug";
+  return "info";
+}
+function isTruthyFlag(value) {
+  if (!value)
+    return false;
+  const flag = value.trim().toLowerCase();
+  return flag === "1" || flag === "true" || flag === "yes" || flag === "on";
+}
+function actionSink(core) {
+  return {
+    debug: (message) => core.debug?.(message),
+    info: (message) => core.info(message),
+    warning: (message) => (core.warning ?? core.info)(message),
+    error: (message) => (core.error ?? core.warning ?? core.info)(message),
+    startGroup: core.startGroup ? (name) => core.startGroup?.(name) : void 0,
+    endGroup: core.endGroup ? () => core.endGroup?.() : void 0,
+    isDebug: core.isDebug ? () => core.isDebug?.() ?? false : void 0
+  };
+}
+var MIN_SECRET_LENGTH = 4;
+function renderValue(value, maxLength = 512) {
+  if (value === void 0)
+    return "undefined";
+  if (value === null)
+    return "null";
+  if (typeof value === "string")
+    return truncate(value, maxLength);
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value);
+  }
+  if (value instanceof Error)
+    return truncate(describeError(value), maxLength);
+  if (Array.isArray(value)) {
+    return truncate(`[${value.map((entry) => renderValue(entry, 120)).join(", ")}]`, maxLength);
+  }
+  try {
+    return truncate(JSON.stringify(value) ?? String(value), maxLength);
+  } catch {
+    return "<unserializable>";
+  }
+}
+function truncate(text, maxLength) {
+  if (text.length <= maxLength)
+    return text;
+  return `${text.slice(0, maxLength)}\u2026 (+${text.length - maxLength} chars)`;
+}
+function describeError(error, maxDepth = 5) {
+  const parts = [];
+  let current2 = error;
+  let depth = 0;
+  while (current2 !== void 0 && current2 !== null && depth < maxDepth) {
+    if (current2 instanceof Error) {
+      const code = current2.code;
+      parts.push(code ? `${current2.name}[${code}]: ${current2.message}` : `${current2.name}: ${current2.message}`);
+      current2 = current2.cause;
+    } else if (typeof current2 === "object") {
+      try {
+        parts.push(JSON.stringify(current2) ?? String(current2));
+      } catch {
+        parts.push(String(current2));
+      }
+      current2 = void 0;
+    } else {
+      parts.push(String(current2));
+      current2 = void 0;
+    }
+    depth += 1;
+  }
+  if (parts.length === 0)
+    return "unknown error";
+  return parts.join(" <- caused by ");
+}
+function createLogger(options) {
+  const env = options.env ?? process.env;
+  const level = options.level ?? resolveLogLevel(env);
+  const secrets = options.secrets ?? /* @__PURE__ */ new Set();
+  const correlationId = options.correlationId ?? defaultCorrelationId();
+  const now = options.now ?? (() => Date.now());
+  const threshold = LEVEL_ORDER[level];
+  function addSecret(value) {
+    if (typeof value !== "string")
+      return;
+    const trimmed = value.trim();
+    if (trimmed.length < MIN_SECRET_LENGTH)
+      return;
+    secrets.add(trimmed);
+  }
+  function redact(text) {
+    let output = typeof text === "string" ? text : renderValue(text, 4096);
+    for (const secret of secrets) {
+      if (!secret)
+        continue;
+      output = output.split(secret).join("***");
+      const encoded = encodeURIComponent(secret);
+      if (encoded !== secret)
+        output = output.split(encoded).join("***");
+    }
+    return output;
+  }
+  function build2(baseFields) {
+    function emit(target, message, fields) {
+      if (LEVEL_ORDER[target] < threshold)
+        return;
+      const merged = { ...baseFields, ...fields ?? {} };
+      const rendered = Object.entries(merged).filter(([, value]) => value !== void 0).map(([key, value]) => `${key}=${redact(renderValue(value))}`).join(" ");
+      const line = rendered ? `${redact(message)} | ${rendered}` : redact(message);
+      switch (target) {
+        case "debug":
+          options.sink.debug(line);
+          break;
+        case "info":
+          options.sink.info(line);
+          break;
+        case "warning":
+          options.sink.warning(line);
+          break;
+        case "error":
+          options.sink.error(line);
+          break;
+      }
+    }
+    const logger = {
+      level,
+      correlationId,
+      addSecret,
+      redact,
+      isDebug: () => threshold <= LEVEL_ORDER.debug,
+      debug: (message, fields) => emit("debug", message, fields),
+      info: (message, fields) => emit("info", message, fields),
+      warning: (message, fields) => emit("warning", message, fields),
+      error: (message, fields) => emit("error", message, fields),
+      failure: (message, error, fields) => emit("error", message, { ...fields ?? {}, error: describeError(error) }),
+      child: (fields) => build2({ ...baseFields, ...fields }),
+      async phase(name, fn, fields) {
+        const scoped = build2({ ...baseFields, ...fields ?? {}, phase: name });
+        const started = now();
+        scoped.debug("phase start");
+        options.sink.startGroup?.(name);
+        try {
+          const result = await fn();
+          scoped.debug("phase ok", { duration_ms: Math.round(now() - started) });
+          return result;
+        } catch (error) {
+          scoped.failure("phase failed", error, { duration_ms: Math.round(now() - started) });
+          throw error;
+        } finally {
+          options.sink.endGroup?.();
+        }
+      }
+    };
+    return logger;
+  }
+  const root = build2({ run: correlationId, ...options.fields ?? {} });
+  return root;
+}
+
+// node_modules/@postman-cs/automation-core/dist/secrets-resolver.js
+var SECRETS_RESOLVER_PROVIDERS = ["none", "aws", "azure", "gcp"];
+var DEFAULT_SECRETS_RESOLVER_PROVIDER = "none";
+function parseSecretsResolverProvider(value, fallback = DEFAULT_SECRETS_RESOLVER_PROVIDER) {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (!raw)
+    return fallback;
+  if (raw === "true")
+    return "aws";
+  if (raw === "false" || raw === "off")
+    return "none";
+  if (SECRETS_RESOLVER_PROVIDERS.includes(raw)) {
+    return raw;
+  }
+  throw new Error(`SECRETS_RESOLVER_PROVIDER_INVALID: expected one of ${SECRETS_RESOLVER_PROVIDERS.join(", ")} (or legacy true/false), received "${value}"`);
+}
+function secretsResolverEnvironmentKeys(provider) {
+  switch (provider) {
+    case "aws":
+      return [
+        { key: "AWS_ACCESS_KEY_ID", secret: true },
+        { key: "AWS_SECRET_ACCESS_KEY", secret: true },
+        { key: "AWS_REGION", secret: false },
+        { key: "AWS_SECRET_NAME", secret: false }
+      ];
+    case "azure":
+      return [
+        { key: "AZURE_KEY_VAULT_NAME", secret: false },
+        { key: "AZURE_SECRET_NAME", secret: false },
+        { key: "AZURE_ACCESS_TOKEN", secret: true }
+      ];
+    case "gcp":
+      return [
+        { key: "GCP_PROJECT_ID", secret: false },
+        { key: "GCP_SECRET_NAME", secret: false },
+        { key: "GCP_ACCESS_TOKEN", secret: true }
+      ];
+    case "none":
+    default:
+      return [];
+  }
+}
+
+// node_modules/@postman-cs/automation-core/dist/http/http-error.js
+var REDACTED = "[REDACTED]";
+var SENSITIVE_HEADER_NAMES = /* @__PURE__ */ new Set([
+  "authorization",
+  "cookie",
+  "proxy-authorization",
+  "set-cookie",
+  "x-access-token",
+  "x-api-key"
+]);
+function isIterable(value) {
+  return value !== null && value !== void 0 && typeof value !== "string" && typeof value[Symbol.iterator] === "function";
+}
+function appendStringSecret(value, results) {
+  const normalized = value.trim();
+  if (!normalized)
+    return;
+  results.push(normalized);
+  try {
+    const encoded = encodeURIComponent(normalized);
+    if (encoded !== normalized)
+      results.push(encoded);
+  } catch {
+  }
+  try {
+    const url = new URL("http://localhost/");
+    url.password = normalized;
+    if (url.password && url.password !== normalized)
+      results.push(url.password);
+  } catch {
+  }
+}
+function appendSecretValues(value, results) {
+  if (value === null || value === void 0)
+    return;
+  if (typeof value === "string") {
+    appendStringSecret(value, results);
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    appendStringSecret(String(value), results);
+    return;
+  }
+  if (Array.isArray(value) || isIterable(value)) {
+    for (const entry of value)
+      appendSecretValues(entry, results);
+  }
+}
+function normalizeSecretValues(secretValues) {
+  const values = [];
+  appendSecretValues(secretValues, values);
+  return [...new Set(values)].sort((left, right) => right.length - left.length);
+}
+function redactSecrets(input, secretValues, replacement = REDACTED) {
+  let output = String(input ?? "");
+  for (const secret of normalizeSecretValues(secretValues)) {
+    output = output.split(secret).join(replacement);
+  }
+  return output;
+}
+function toOneLine(value) {
+  const source = String(value ?? "");
+  let output = "";
+  let pendingSpace = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const code = source.charCodeAt(index);
+    if (code <= 32 || code === 127) {
+      pendingSpace = output.length > 0;
+      continue;
+    }
+    if (pendingSpace) {
+      output += " ";
+      pendingSpace = false;
+    }
+    output += source.charAt(index);
+  }
+  return output;
+}
+function headerEntries(headers) {
+  if (headers instanceof Headers)
+    return Array.from(headers.entries());
+  if (Array.isArray(headers)) {
+    return headers.map(([name, value]) => [name, String(value)]);
+  }
+  return Object.entries(headers).map(([name, value]) => [name, String(value)]);
+}
+function sanitizeHeaders(headers, secretValues) {
+  if (!headers)
+    return {};
+  const sanitized = {};
+  for (const [name, value] of headerEntries(headers)) {
+    const normalizedName = name.toLowerCase();
+    sanitized[normalizedName] = SENSITIVE_HEADER_NAMES.has(normalizedName) ? REDACTED : redactSecrets(value, secretValues);
+  }
+  return sanitized;
+}
+function truncate2(value, limit) {
+  if (value.length <= limit)
+    return value;
+  return `${value.slice(0, limit)}...[truncated]`;
+}
+function buildMessage(init) {
+  if (init.message !== void 0)
+    return init.message;
+  const format = init.oneLine ? toOneLine : String;
+  const method = String(init.method || "GET").toUpperCase();
+  const status = `${init.status}${init.statusText ? ` ${init.statusText}` : ""}`;
+  const url = format(redactSecrets(init.url, init.secretValues));
+  const body = format(truncate2(redactSecrets(init.responseBody || "", init.secretValues), Math.max(0, init.bodyLimit ?? 800)));
+  return body ? `${method} ${url} failed: ${status} - ${body}` : `${method} ${url} failed: ${status}`;
+}
+var HttpError = class _HttpError extends Error {
+  method;
+  requestHeaders;
+  responseBody;
+  secretValues;
+  status;
+  statusText;
+  url;
+  constructor(initOrMessage, legacyStatus) {
+    const init = typeof initOrMessage === "string" ? {
+      method: "",
+      url: "",
+      status: legacyStatus ?? 0,
+      statusText: "",
+      message: initOrMessage
+    } : initOrMessage;
+    super(buildMessage(init));
+    this.name = "HttpError";
+    this.method = String(init.method || "GET").toUpperCase();
+    this.requestHeaders = init.requestHeaders;
+    this.responseBody = init.responseBody || "";
+    this.secretValues = init.secretValues;
+    this.status = init.status;
+    this.statusText = init.statusText;
+    this.url = init.url;
+  }
+  static async fromResponse(response, init) {
+    const responseBody = init.responseBody ?? await response.text().catch(() => "");
+    return new _HttpError({
+      ...init,
+      responseBody,
+      status: response.status,
+      statusText: response.statusText
+    });
+  }
+  toJSON() {
+    return {
+      method: this.method,
+      name: this.name,
+      requestHeaders: sanitizeHeaders(this.requestHeaders, this.secretValues),
+      responseBody: redactSecrets(this.responseBody, this.secretValues),
+      status: this.status,
+      statusText: this.statusText,
+      url: redactSecrets(this.url, this.secretValues)
+    };
   }
 };
-var EU_PROD_ENDPOINTS = {
+
+// node_modules/@postman-cs/automation-core/dist/http/retry.js
+function sleep(delayMs) {
+  return new Promise((resolve3) => {
+    setTimeout(resolve3, delayMs);
+  });
+}
+function normalizeRetryOptions(options) {
+  return {
+    maxAttempts: Math.max(1, options.maxAttempts ?? 3),
+    delayMs: Math.max(0, options.delayMs ?? 2e3),
+    backoffMultiplier: Math.max(1, options.backoffMultiplier ?? 1),
+    maxDelayMs: options.maxDelayMs === void 0 ? Number.POSITIVE_INFINITY : Math.max(0, options.maxDelayMs),
+    onRetry: options.onRetry ?? (async () => void 0),
+    shouldRetry: options.shouldRetry ?? (() => true),
+    sleep: options.sleep ?? sleep
+  };
+}
+async function retry(operation, options = {}) {
+  const normalized = normalizeRetryOptions(options);
+  let nextDelayMs = normalized.delayMs;
+  for (let attempt = 1; attempt <= normalized.maxAttempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const shouldRetry = attempt < normalized.maxAttempts && normalized.shouldRetry(error, {
+        attempt,
+        maxAttempts: normalized.maxAttempts
+      });
+      if (!shouldRetry)
+        throw error;
+      await normalized.onRetry({
+        attempt,
+        maxAttempts: normalized.maxAttempts,
+        delayMs: nextDelayMs,
+        error
+      });
+      await normalized.sleep(nextDelayMs);
+      nextDelayMs = Math.min(normalized.maxDelayMs, Math.round(nextDelayMs * normalized.backoffMultiplier));
+    }
+  }
+  throw new Error("Retry exhausted without returning or throwing");
+}
+function fullJitterDelayMs(attempt, baseMs = 400, capMs = 5e3, random = Math.random, rounding = "floor") {
+  const ceiling = Math.max(0, Math.min(Math.max(0, capMs), Math.max(0, baseMs) * 2 ** Math.max(0, attempt)));
+  const delay = random() * ceiling;
+  return rounding === "round" ? Math.round(delay) : Math.floor(delay);
+}
+function parseRetryAfterMs(value, nowMs = Date.now()) {
+  const trimmed = value?.trim();
+  if (!trimmed)
+    return void 0;
+  if (/^\d+$/.test(trimmed))
+    return Number(trimmed) * 1e3;
+  const dateMs = Date.parse(trimmed);
+  return Number.isNaN(dateMs) ? void 0 : Math.max(0, dateMs - nowMs);
+}
+function isTransientHttpStatus(status) {
+  return status === 408 || status === 429 || status >= 500;
+}
+var RETRYABLE_GATEWAY_BODY = /ESOCKETTIMEDOUT|ETIMEDOUT|ECONNRESET|serverError|downstream/i;
+function isRetryableGatewayFailure(status, body = "") {
+  return isTransientHttpStatus(status) || RETRYABLE_GATEWAY_BODY.test(body);
+}
+
+// node_modules/@postman-cs/automation-core/dist/http/endpoints.js
+var PROD_US_ENDPOINTS = Object.freeze({
+  apiBaseUrl: "https://api.getpostman.com",
+  iapubBaseUrl: "https://iapub.postman.co",
+  bifrostBaseUrl: "https://bifrost-premium-https-v4.gw.postman.com",
+  fallbackBaseUrl: "https://go.postman.co/_api",
+  gatewayBaseUrl: "https://gateway.postman.com",
+  webBaseUrl: "https://go.postman.co",
+  observabilityBaseUrl: "https://api.observability.postman.com",
+  observabilityEnv: "production",
+  cliInstallUrl: "https://dl-cli.pstmn.io/install/unix.sh",
+  cliWindowsInstallUrl: "https://dl-cli.pstmn.io/install/win64.ps1",
+  appVersionBaseUrl: "https://dl.pstmn.io"
+});
+var PROD_EU_ENDPOINTS = Object.freeze({
   apiBaseUrl: "https://api.eu.postman.com",
+  iapubBaseUrl: "https://iapub.eu.postman.co",
   bifrostBaseUrl: "https://bifrost-premium-https.gw.eu.postman.com",
   fallbackBaseUrl: "https://go.eu.postman.co/_api",
-  iapubBaseUrl: "https://iapub.eu.postman.co"
-};
+  gatewayBaseUrl: "https://gateway.eu.postman.com",
+  webBaseUrl: "https://go.eu.postman.co",
+  observabilityBaseUrl: "https://api.observability.eu.postman.com",
+  observabilityEnv: "production",
+  cliInstallUrl: "https://dl-cli.pstmn.io/install/unix.sh",
+  cliWindowsInstallUrl: "https://dl-cli.pstmn.io/install/win64.ps1",
+  appVersionBaseUrl: "https://dl.pstmn.io"
+});
+var BETA_US_ENDPOINTS = Object.freeze({
+  apiBaseUrl: "https://api.getpostman-beta.com",
+  iapubBaseUrl: "https://iapub.postman.co",
+  bifrostBaseUrl: "https://bifrost-https-v4.gw.postman-beta.com",
+  fallbackBaseUrl: "https://go.postman-beta.co/_api",
+  gatewayBaseUrl: "https://gateway.postman-beta.com",
+  webBaseUrl: "https://go.postman-beta.co",
+  observabilityBaseUrl: "https://api.observability.postman-beta.com",
+  observabilityEnv: "beta",
+  cliInstallUrl: "https://dl-cli.pstmn-beta.io/install/unix.sh",
+  cliWindowsInstallUrl: "https://dl-cli.pstmn-beta.io/install/win64.ps1",
+  appVersionBaseUrl: "https://dl.pstmn.io"
+});
+var POSTMAN_ENDPOINTS = Object.freeze({
+  prod: Object.freeze({
+    us: PROD_US_ENDPOINTS,
+    eu: PROD_EU_ENDPOINTS
+  }),
+  beta: Object.freeze({
+    us: BETA_US_ENDPOINTS
+  })
+});
 var EMULATOR_PROFILE_ENV = "POSTMAN_TEST_EMULATOR_PROFILE";
 var EMULATOR_PROFILE_NAME = "emulator";
-var ENDPOINT_OVERRIDE_ENV = {
-  apiBaseUrl: "POSTMAN_TEST_API_BASE_URL",
-  bifrostBaseUrl: "POSTMAN_TEST_BIFROST_BASE_URL",
-  fallbackBaseUrl: "POSTMAN_TEST_FALLBACK_BASE_URL",
-  iapubBaseUrl: "POSTMAN_TEST_IAPUB_BASE_URL",
-  workerBaseUrl: "POSTMAN_TEST_WORKER_BASE_URL",
-  cliInstallUrl: "POSTMAN_TEST_CLI_INSTALL_URL",
-  cliWindowsInstallUrl: "POSTMAN_TEST_CLI_WINDOWS_INSTALL_URL"
-};
-var OVERRIDE_FIELDS = Object.keys(ENDPOINT_OVERRIDE_ENV);
+function parsePostmanRegion(value) {
+  const normalized = String(value || "us").trim().toLowerCase();
+  if (normalized === "us" || normalized === "eu") {
+    return normalized;
+  }
+  throw new Error(`Unsupported postman-region "${toOneLine(String(value ?? ""))}". Supported values: us, eu`);
+}
+function parsePostmanStack(value) {
+  const normalized = String(value || "prod").trim().toLowerCase();
+  if (normalized === "prod" || normalized === "beta") {
+    return normalized;
+  }
+  throw new Error(`Unsupported postman-stack "${toOneLine(String(value ?? ""))}". Supported values: prod, beta`);
+}
+function resolvePostmanEndpoints(stack = "prod", region = "us") {
+  const normalizedStack = parsePostmanStack(stack);
+  const normalizedRegion = parsePostmanRegion(region);
+  if (normalizedStack === "beta" && normalizedRegion !== "us") {
+    throw new Error("postman-region=eu is only supported with postman-stack=prod");
+  }
+  const entry = normalizedStack === "beta" ? POSTMAN_ENDPOINTS.beta.us : POSTMAN_ENDPOINTS.prod[normalizedRegion];
+  return { ...entry };
+}
 function readEndpointEnv(env, name) {
   return String(env[name] ?? "").trim();
 }
-function normalizeEndpointOverride(envName, raw) {
+function isLoopbackHost(rawHostname) {
+  const hostname = rawHostname.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+  return hostname === "localhost" || hostname === "::1" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+function normalizeEndpointOverride(envName, raw, nonLoopbackErrorCode) {
   const invalid = (reason) => new Error(`ENDPOINT_PROFILE_OVERRIDE_INVALID: ${envName} ${reason}`);
   let parsed;
   try {
@@ -116094,62 +116959,484 @@ function normalizeEndpointOverride(envName, raw) {
   if (parsed.search || parsed.hash) {
     throw invalid("must not carry a query string or fragment");
   }
+  if (!isLoopbackHost(parsed.hostname)) {
+    throw new Error(`${nonLoopbackErrorCode}: ${envName} must target a loopback host (localhost, 127.0.0.0/8, or ::1), got "${parsed.hostname}"; the emulator profile cannot redirect credential-bearing traffic to a remote host.`);
+  }
   return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
 }
-function assertNoUnarmedOverrides(env) {
-  const set = OVERRIDE_FIELDS.map((field) => ENDPOINT_OVERRIDE_ENV[field]).filter(
-    (name) => Object.hasOwn(env, name)
-  );
-  if (set.length > 0) {
-    throw new Error(
-      `ENDPOINT_PROFILE_NOT_ARMED: ${set.join(", ")} set without ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; endpoint overrides are ignored unless the emulator profile is armed, so this would have hit live hosts.`
-    );
-  }
-}
-function parsePostmanRegion(value) {
-  const normalized = String(value || "us").trim().toLowerCase();
-  if (normalized === "us" || normalized === "eu") {
-    return normalized;
-  }
-  throw new Error(`Unsupported postman-region "${value}". Supported values: us, eu`);
-}
-function parsePostmanStack(value) {
-  const normalized = String(value || "prod").trim().toLowerCase();
-  if (normalized === "prod" || normalized === "beta") {
-    return normalized;
-  }
-  throw new Error(`Unsupported postman-stack "${value}". Supported values: prod, beta`);
-}
-function resolvePostmanEndpointProfile(stack, region = "us", env = process.env) {
-  if (stack === "beta" && region !== "us") {
-    throw new Error("postman-region=eu is only supported with postman-stack=prod");
-  }
-  const profile = region === "eu" ? { ...POSTMAN_ENDPOINT_PROFILES[stack], ...EU_PROD_ENDPOINTS } : POSTMAN_ENDPOINT_PROFILES[stack];
+function applyEmulatorEndpointOverrides(live, envMap, env = process.env, options) {
+  const fields = Object.keys(envMap);
   const profileName = readEndpointEnv(env, EMULATOR_PROFILE_ENV);
   if (!profileName) {
-    assertNoUnarmedOverrides(env);
-    return profile;
+    const set = fields.map((field) => envMap[field]).filter((name) => Object.hasOwn(env, name));
+    if (set.length > 0) {
+      throw new Error(`ENDPOINT_PROFILE_NOT_ARMED: ${set.join(", ")} set without ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; endpoint overrides are ignored unless the emulator profile is armed, so this would have hit live hosts.`);
+    }
+    return live;
   }
   if (profileName !== EMULATOR_PROFILE_NAME) {
-    throw new Error(
-      `ENDPOINT_PROFILE_UNKNOWN: ${EMULATOR_PROFILE_ENV}="${profileName}"; supported values: ${EMULATOR_PROFILE_NAME}`
-    );
+    throw new Error(`ENDPOINT_PROFILE_UNKNOWN: ${EMULATOR_PROFILE_ENV}="${toOneLine(profileName)}"; supported values: ${EMULATOR_PROFILE_NAME}`);
   }
+  const nonLoopbackCode = options?.nonLoopbackErrorCode ?? "ENDPOINT_PROFILE_OVERRIDE_INVALID";
   const resolved = {};
-  for (const field of OVERRIDE_FIELDS) {
-    const envName = ENDPOINT_OVERRIDE_ENV[field];
+  for (const field of fields) {
+    const envName = envMap[field];
     const raw = readEndpointEnv(env, envName);
     if (!raw) {
-      throw new Error(
-        `ENDPOINT_PROFILE_OVERRIDE_MISSING: ${envName} is required when ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; the emulator profile never falls back to a live host.`
-      );
+      throw new Error(`ENDPOINT_PROFILE_OVERRIDE_MISSING: ${envName} is required when ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; the emulator profile never falls back to a live host.`);
     }
-    resolved[field] = normalizeEndpointOverride(envName, raw);
+    resolved[field] = normalizeEndpointOverride(envName, raw, nonLoopbackCode);
   }
+  const aliased = {};
+  if (options?.aliases) {
+    for (const [aliasKey, sourceKey] of Object.entries(options.aliases)) {
+      if (sourceKey === void 0)
+        continue;
+      if (!Object.hasOwn(resolved, sourceKey)) {
+        throw new Error(`ENDPOINT_PROFILE_ALIAS_INVALID: alias "${aliasKey}" references unknown override key "${String(sourceKey)}"`);
+      }
+      aliased[aliasKey] = resolved[sourceKey];
+    }
+  }
+  return { ...live, ...resolved, ...aliased };
+}
+
+// node_modules/@postman-cs/automation-core/dist/http/gateway-client.js
+var DEFAULT_POSTMAN_BIFROST_BASE_URL = POSTMAN_ENDPOINTS.prod.us.bifrostBaseUrl;
+function isExpiredAuthError(status, body) {
+  return status === 401 || body.includes("UNAUTHENTICATED") || body.includes("authenticationError");
+}
+function asRecord(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+function numericStatus(value) {
+  if (typeof value === "number" && Number.isFinite(value))
+    return value;
+  if (typeof value === "string" && /^\d+$/.test(value))
+    return Number(value);
+  return void 0;
+}
+function defaultSleep(ms) {
+  return new Promise((resolve3) => setTimeout(resolve3, ms));
+}
+function normalizedBaseUrl(value) {
+  return value.replace(/\/+$/, "");
+}
+var AccessTokenGatewayClient = class {
+  tokenProvider;
+  bifrostBaseUrl;
+  teamId;
+  orgMode;
+  fetchImpl;
+  secretMasker;
+  maxRetries;
+  fallbackBaseUrl;
+  fallbackOn;
+  retryBaseDelayMs;
+  retryMaxDelayMs;
+  jitterRounding;
+  requestTimeoutMs;
+  sleepImpl;
+  randomImpl;
+  appVersionProvider;
+  onRetry;
+  onRetryEvent;
+  refreshEmptyToken;
+  refreshOnInnerAuthError;
+  classifyInnerAuthError;
+  defaultInnerErrorStatus;
+  includeFallbackStatusInRetryEvent;
+  constructor(options) {
+    this.tokenProvider = options.tokenProvider;
+    this.bifrostBaseUrl = normalizedBaseUrl(String(options.bifrostBaseUrl || DEFAULT_POSTMAN_BIFROST_BASE_URL));
+    this.teamId = String(options.teamId || "").trim();
+    this.orgMode = options.orgMode ?? false;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.secretMasker = options.secretMasker ?? ((input) => redactSecrets(input, [this.tokenProvider.current()]));
+    this.maxRetries = Math.max(0, options.maxRetries ?? 3);
+    const fallbackDisabled = (options.env ?? process.env).POSTMAN_ITEM_CREATE_FALLBACK === "off";
+    this.fallbackBaseUrl = fallbackDisabled || !options.fallbackBaseUrl ? void 0 : normalizedBaseUrl(options.fallbackBaseUrl);
+    this.fallbackOn = options.fallbackOn ?? "error";
+    this.retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? 400);
+    this.retryMaxDelayMs = Math.max(0, options.retryMaxDelayMs ?? 5e3);
+    this.jitterRounding = options.jitterRounding ?? "floor";
+    this.requestTimeoutMs = Math.max(0, options.requestTimeoutMs ?? 3e4);
+    this.sleepImpl = options.sleepImpl ?? defaultSleep;
+    this.randomImpl = options.randomImpl ?? Math.random;
+    this.appVersionProvider = options.appVersionProvider;
+    this.onRetry = options.onRetry;
+    this.onRetryEvent = options.onRetryEvent;
+    this.refreshEmptyToken = options.refreshEmptyToken ?? true;
+    this.refreshOnInnerAuthError = options.refreshOnInnerAuthError ?? false;
+    this.classifyInnerAuthError = options.classifyInnerAuthError ?? false;
+    this.defaultInnerErrorStatus = options.defaultInnerErrorStatus ?? 502;
+    this.includeFallbackStatusInRetryEvent = options.includeFallbackStatusInRetryEvent ?? true;
+  }
+  configureTeamContext(teamId, orgMode) {
+    this.teamId = String(teamId || "").trim();
+    this.orgMode = orgMode;
+  }
+  async resolveAppVersion() {
+    if (this.appVersionProvider?.resolve)
+      return this.appVersionProvider.resolve();
+    if (this.appVersionProvider?.get)
+      return this.appVersionProvider.get();
+    return void 0;
+  }
+  async buildHeaders(extra) {
+    const headers = {
+      "Content-Type": "application/json",
+      ...extra ?? {}
+    };
+    headers["x-access-token"] = this.tokenProvider.current();
+    if (this.teamId && this.orgMode)
+      headers["x-entity-team-id"] = this.teamId;
+    const appVersion = await this.resolveAppVersion();
+    if (appVersion)
+      headers["x-app-version"] = appVersion;
+    return headers;
+  }
+  errorHeaders(extra) {
+    return {
+      "Content-Type": "application/json",
+      ...extra ?? {},
+      "x-access-token": this.tokenProvider.current(),
+      ...this.teamId && this.orgMode ? { "x-entity-team-id": this.teamId } : {}
+    };
+  }
+  async send(request, baseUrl = this.bifrostBaseUrl) {
+    return this.fetchWithDeadline(`${baseUrl}/ws/proxy`, {
+      method: "POST",
+      headers: await this.buildHeaders(request.headers),
+      body: JSON.stringify({
+        service: request.service,
+        method: request.method,
+        path: request.path,
+        ...request.query !== void 0 ? { query: request.query } : {},
+        ...request.body !== void 0 ? { body: request.body } : {}
+      })
+    });
+  }
+  async sendDirect(request) {
+    const method = request.method ?? "get";
+    return this.fetchWithDeadline(`${this.bifrostBaseUrl}${request.path}`, {
+      method: method.toUpperCase(),
+      headers: await this.buildHeaders(request.headers),
+      ...request.body === void 0 ? {} : { body: JSON.stringify(request.body) }
+    });
+  }
+  async fetchWithDeadline(url, init) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+    try {
+      return await this.fetchImpl(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  detectInnerStatus(body) {
+    const trimmed = body.trim();
+    if (!trimmed)
+      return void 0;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return void 0;
+    }
+    const envelope = asRecord(parsed);
+    if (!envelope)
+      return void 0;
+    const error = envelope.error;
+    const errorRecord = asRecord(error);
+    const source = errorRecord ?? envelope;
+    const status = numericStatus(source.status) ?? numericStatus(source.statusCode) ?? numericStatus(envelope.status) ?? numericStatus(envelope.statusCode);
+    const hasError = error !== void 0 && error !== null && !(errorRecord && Object.keys(errorRecord).length === 0) || source.success === false || envelope.success === false || status !== void 0 && status >= 400;
+    if (!hasError)
+      return void 0;
+    if (status !== void 0 && status >= 400)
+      return status;
+    if (this.classifyInnerAuthError && isExpiredAuthError(0, body))
+      return 401;
+    return this.defaultInnerErrorStatus;
+  }
+  async inspect(response) {
+    const body = await response.text().catch(() => "");
+    return {
+      response,
+      body,
+      ...response.ok ? { innerStatus: this.detectInnerStatus(body) } : {}
+    };
+  }
+  resolveRetryMode(request, options) {
+    if (request.retry)
+      return request.retry;
+    if (options.retryTransient !== void 0) {
+      return options.retryTransient ? "safe" : "none";
+    }
+    if (request.maxRetries !== void 0) {
+      return request.maxRetries > 0 ? "safe" : "none";
+    }
+    return request.method === "get" ? "safe" : "none";
+  }
+  shouldRetry(mode, status, body) {
+    if (mode === "rate-limit")
+      return status === 429;
+    return mode === "safe" && isRetryableGatewayFailure(status, body);
+  }
+  retryDelayMs(attempt, retryAfterMs) {
+    if (retryAfterMs !== void 0)
+      return Math.min(this.retryMaxDelayMs, retryAfterMs);
+    return fullJitterDelayMs(attempt, this.retryBaseDelayMs, this.retryMaxDelayMs, this.randomImpl, this.jitterRounding);
+  }
+  emitRetryEvent(event) {
+    this.onRetryEvent?.(event);
+    if (this.onRetry && this.onRetry !== this.onRetryEvent)
+      this.onRetry(event);
+  }
+  fallbackEligible(request, retryMode, transient) {
+    if (!this.fallbackBaseUrl || request.fallback === "none")
+      return false;
+    if (retryMode !== "safe" && request.fallback !== "auto")
+      return false;
+    return this.fallbackOn === "error" || transient;
+  }
+  async attemptFallback(request, retryMode, transient, status) {
+    if (!this.fallbackEligible(request, retryMode, transient))
+      return null;
+    this.emitRetryEvent({
+      class: "fallback",
+      ...this.includeFallbackStatusInRetryEvent && status !== void 0 ? { status } : {},
+      attempt: 1,
+      delay: 0
+    });
+    let inspected;
+    try {
+      inspected = await this.inspect(await this.send(request, this.fallbackBaseUrl));
+    } catch {
+      return null;
+    }
+    const effectiveStatus = inspected.innerStatus ?? inspected.response.status;
+    if (inspected.response.ok && inspected.innerStatus === void 0) {
+      return this.rebuildResponse(inspected.response, inspected.body);
+    }
+    if (isRetryableGatewayFailure(effectiveStatus, inspected.body))
+      return null;
+    if (inspected.innerStatus !== void 0) {
+      throw this.toInnerHttpError(request, inspected.innerStatus, inspected.body);
+    }
+    throw this.toHttpError(request, inspected.response, inspected.body);
+  }
+  async request(request, options = {}) {
+    if (this.refreshEmptyToken && !this.tokenProvider.current() && this.tokenProvider.canRefresh()) {
+      await this.tokenProvider.refresh();
+    }
+    const retryMode = this.resolveRetryMode(request, options);
+    const maxRetries = Math.max(0, request.maxRetries ?? this.maxRetries);
+    let attempt = 0;
+    let authRefreshed = false;
+    for (; ; ) {
+      let inspected;
+      try {
+        inspected = await this.inspect(await this.send(request));
+      } catch (error) {
+        if (retryMode === "safe" && attempt < maxRetries) {
+          const delay = this.retryDelayMs(attempt);
+          attempt += 1;
+          this.emitRetryEvent({ class: "transport", attempt, delay });
+          await this.sleepImpl(delay);
+          continue;
+        }
+        const fallback2 = await this.attemptFallback(request, retryMode, true);
+        if (fallback2)
+          return fallback2;
+        throw error;
+      }
+      const effectiveStatus = inspected.innerStatus ?? inspected.response.status;
+      if (inspected.response.ok && inspected.innerStatus === void 0) {
+        return this.rebuildResponse(inspected.response, inspected.body);
+      }
+      const authFailure = isExpiredAuthError(effectiveStatus, inspected.body);
+      const refreshAllowed = inspected.innerStatus === void 0 || this.refreshOnInnerAuthError;
+      if (!authRefreshed && authFailure && refreshAllowed && this.tokenProvider.canRefresh()) {
+        authRefreshed = true;
+        this.emitRetryEvent({
+          class: "auth",
+          status: effectiveStatus,
+          attempt: 1,
+          delay: 0
+        });
+        await this.tokenProvider.refresh();
+        continue;
+      }
+      const transient = isRetryableGatewayFailure(effectiveStatus, inspected.body);
+      if (this.shouldRetry(retryMode, effectiveStatus, inspected.body) && attempt < maxRetries) {
+        const retryAfterMs = inspected.innerStatus === void 0 ? parseRetryAfterMs(inspected.response.headers.get("retry-after")) : void 0;
+        const delay = this.retryDelayMs(attempt, retryAfterMs);
+        attempt += 1;
+        this.emitRetryEvent({
+          class: inspected.innerStatus === void 0 ? "http" : "inner",
+          status: effectiveStatus,
+          attempt,
+          delay
+        });
+        await this.sleepImpl(delay);
+        continue;
+      }
+      const fallback = await this.attemptFallback(request, retryMode, transient, effectiveStatus);
+      if (fallback)
+        return fallback;
+      if (inspected.innerStatus !== void 0) {
+        throw this.toInnerHttpError(request, inspected.innerStatus, inspected.body);
+      }
+      throw this.toHttpError(request, inspected.response, inspected.body);
+    }
+  }
+  async requestJson(request, options = {}) {
+    const response = await this.request(request, options);
+    return this.responseJson(response);
+  }
+  async requestDirectJson(requestOrPath) {
+    const request = typeof requestOrPath === "string" ? { path: requestOrPath, method: "get" } : requestOrPath;
+    if (!request.path.startsWith("/")) {
+      throw new Error(`Direct Bifrost path must start with '/': ${request.path}`);
+    }
+    if (this.refreshEmptyToken && !this.tokenProvider.current() && this.tokenProvider.canRefresh()) {
+      await this.tokenProvider.refresh();
+    }
+    const method = request.method ?? "get";
+    const retryMode = request.retry ?? (method === "get" ? "safe" : "none");
+    const maxRetries = Math.max(0, request.maxRetries ?? this.maxRetries);
+    let attempt = 0;
+    let authRefreshed = false;
+    for (; ; ) {
+      let response;
+      try {
+        response = await this.sendDirect(request);
+      } catch (error) {
+        if (retryMode === "safe" && attempt < maxRetries) {
+          const delay = this.retryDelayMs(attempt);
+          attempt += 1;
+          this.emitRetryEvent({ class: "transport", attempt, delay });
+          await this.sleepImpl(delay);
+          continue;
+        }
+        throw error;
+      }
+      const body = await response.text().catch(() => "");
+      if (response.ok)
+        return this.textJson(body);
+      if (!authRefreshed && isExpiredAuthError(response.status, body) && this.tokenProvider.canRefresh()) {
+        authRefreshed = true;
+        this.emitRetryEvent({
+          class: "auth",
+          status: response.status,
+          attempt: 1,
+          delay: 0
+        });
+        await this.tokenProvider.refresh();
+        continue;
+      }
+      if (this.shouldRetry(retryMode, response.status, body) && attempt < maxRetries) {
+        const delay = this.retryDelayMs(attempt, parseRetryAfterMs(response.headers.get("retry-after")));
+        attempt += 1;
+        this.emitRetryEvent({
+          class: "http",
+          status: response.status,
+          attempt,
+          delay
+        });
+        await this.sleepImpl(delay);
+        continue;
+      }
+      throw this.toDirectHttpError(request, response, body);
+    }
+  }
+  async responseJson(response) {
+    return this.textJson(await response.text().catch(() => ""));
+  }
+  textJson(text) {
+    if (!text.trim())
+      return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+  rebuildResponse(response, body) {
+    const nullBody = response.status === 204 || response.status === 205 || response.status === 304;
+    return new Response(nullBody ? null : body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers
+    });
+  }
+  toHttpError(request, response, body) {
+    return new HttpError({
+      method: request.method.toUpperCase(),
+      url: `${this.bifrostBaseUrl}/ws/proxy (${request.service}: ${request.method} ${request.path})`,
+      status: response.status,
+      statusText: response.statusText,
+      requestHeaders: this.errorHeaders(request.headers),
+      responseBody: this.secretMasker(body),
+      secretValues: [this.tokenProvider.current()]
+    });
+  }
+  toInnerHttpError(request, status, body) {
+    return new HttpError({
+      method: request.method.toUpperCase(),
+      url: `${this.bifrostBaseUrl}/ws/proxy (${request.service}: ${request.method} ${request.path}) [inner]`,
+      status,
+      statusText: "Inner Error",
+      requestHeaders: this.errorHeaders(request.headers),
+      responseBody: this.secretMasker(body),
+      secretValues: [this.tokenProvider.current()]
+    });
+  }
+  toDirectHttpError(request, response, body) {
+    return new HttpError({
+      method: (request.method ?? "get").toUpperCase(),
+      url: `${this.bifrostBaseUrl}${request.path}`,
+      status: response.status,
+      statusText: response.statusText,
+      requestHeaders: this.errorHeaders(request.headers),
+      responseBody: this.secretMasker(body),
+      secretValues: [this.tokenProvider.current()]
+    });
+  }
+};
+
+// src/lib/postman/base-urls.ts
+var DEFAULT_WORKER_BASE_URL = "https://catalog-admin.postman-account2009.workers.dev";
+function projectEndpointProfile(stack, region = "us") {
+  const endpoints = resolvePostmanEndpoints(stack, region);
   return {
-    ...profile,
-    ...resolved
+    apiBaseUrl: endpoints.apiBaseUrl,
+    bifrostBaseUrl: endpoints.bifrostBaseUrl,
+    fallbackBaseUrl: endpoints.fallbackBaseUrl,
+    cliInstallUrl: endpoints.cliInstallUrl,
+    cliWindowsInstallUrl: endpoints.cliWindowsInstallUrl,
+    iapubBaseUrl: endpoints.iapubBaseUrl,
+    workerBaseUrl: DEFAULT_WORKER_BASE_URL
   };
+}
+var POSTMAN_ENDPOINT_PROFILES = {
+  prod: projectEndpointProfile("prod", "us"),
+  beta: projectEndpointProfile("beta", "us")
+};
+var ENDPOINT_OVERRIDE_ENV = {
+  apiBaseUrl: "POSTMAN_TEST_API_BASE_URL",
+  bifrostBaseUrl: "POSTMAN_TEST_BIFROST_BASE_URL",
+  fallbackBaseUrl: "POSTMAN_TEST_FALLBACK_BASE_URL",
+  iapubBaseUrl: "POSTMAN_TEST_IAPUB_BASE_URL",
+  workerBaseUrl: "POSTMAN_TEST_WORKER_BASE_URL",
+  cliInstallUrl: "POSTMAN_TEST_CLI_INSTALL_URL",
+  cliWindowsInstallUrl: "POSTMAN_TEST_CLI_WINDOWS_INSTALL_URL"
+};
+function resolvePostmanEndpointProfile(stack, region = "us", env = process.env) {
+  const live = projectEndpointProfile(stack, region);
+  return applyEmulatorEndpointOverrides(live, ENDPOINT_OVERRIDE_ENV, env);
 }
 
 // src/lib/postman/environment-yaml.ts
@@ -116261,13 +117548,6 @@ function validateHttpsInstallUrl(url) {
   }
   return url;
 }
-function resolvePostmanRegion(postmanRegionOption) {
-  const postmanRegion = String(postmanRegionOption || "").trim() || "us";
-  if (!["us", "eu"].includes(postmanRegion)) {
-    throw new Error("postman-region must be one of: us, eu; got: " + postmanRegion);
-  }
-  return postmanRegion;
-}
 function resolveCiRunnerOs(runnerOsOption) {
   const runnerOs = String(runnerOsOption || "").trim() || "linux";
   if (runnerOs === "linux" || runnerOs === "windows") {
@@ -116292,7 +117572,7 @@ function renderCiWorkflowTemplate(options = {}) {
   }
   const rawUrl = String(options.postmanCliInstallUrl || "").trim() || DEFAULT_POSTMAN_CLI_INSTALL_URL;
   const installUrl = validateHttpsInstallUrl(rawUrl);
-  const postmanRegion = resolvePostmanRegion(options.postmanRegion);
+  const postmanRegion = parsePostmanRegion(options.postmanRegion);
   return buildCiWorkflowLines(
     installUrl,
     postmanRegion,
@@ -116711,7 +117991,15 @@ function buildAdoCiWorkflowLines(installUrl, postmanRegion, privateMockAuth, pro
     ""
   ];
 }
-function renderGcWorkflowTemplate() {
+function renderGcWorkflowTemplate(options = {}) {
+  const postmanRegion = parsePostmanRegion(options.postmanRegion);
+  const postmanStack = parsePostmanStack(options.postmanStack);
+  resolvePostmanEndpoints(postmanStack, postmanRegion);
+  const endpointArgs = [
+    ...postmanRegion !== "us" ? [`--postman-region ${postmanRegion}`] : [],
+    ...postmanStack !== "prod" ? [`--postman-stack ${postmanStack}`] : []
+  ];
+  const endpointSuffix = endpointArgs.length > 0 ? ` ${endpointArgs.join(" ")}` : "";
   return [
     "name: Postman Preview GC",
     "on:",
@@ -116753,9 +118041,9 @@ function renderGcWorkflowTemplate() {
     "          # provider ambient credential (GITHUB_TOKEN via git ls-remote) for branch existence.",
     "          # Daily scheduled run is the retention executor (TTL contract of last resort).",
     '          if [ -n "${{ inputs.branch }}" ]; then',
-    '            npx @postman-cs/onboarding-repo-sync gc --branch "${{ inputs.branch }}" --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"',
+    `            npx @postman-cs/onboarding-repo-sync gc --branch "\${{ inputs.branch }}" --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"${endpointSuffix}`,
     "          else",
-    '            npx @postman-cs/onboarding-repo-sync gc --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"',
+    `            npx @postman-cs/onboarding-repo-sync gc --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"${endpointSuffix}`,
     "          fi",
     "      - name: Orphan audit summary (job summary)",
     "        if: always()",
@@ -116770,7 +118058,7 @@ function getCiWorkflowTemplate(provider, options = {}) {
   const runnerOs = resolveCiRunnerOs(options.runnerOs);
   if (provider === "azure-devops") {
     const rawUrl = runnerOs === "windows" ? String(options.postmanCliWindowsInstallUrl || "").trim() || DEFAULT_POSTMAN_CLI_WINDOWS_INSTALL_URL : String(options.postmanCliInstallUrl || "").trim() || DEFAULT_POSTMAN_CLI_INSTALL_URL;
-    const postmanRegion = resolvePostmanRegion(options.postmanRegion);
+    const postmanRegion = parsePostmanRegion(options.postmanRegion);
     const installUrl = validateHttpsInstallUrl(rawUrl);
     const privateMockAuth = options.privateMockAuth === true;
     return (runnerOs === "windows" ? buildAdoWindowsCiWorkflowLines(installUrl, postmanRegion, privateMockAuth, options.projectName) : buildAdoCiWorkflowLines(installUrl, postmanRegion, privateMockAuth, options.projectName)).join("\n");
@@ -116783,11 +118071,11 @@ var import_node_fs2 = require("node:fs");
 var import_node_path = __toESM(require("node:path"), 1);
 
 // src/lib/secrets.ts
-var REDACTED = "[REDACTED]";
-function isIterable(value) {
+var REDACTED2 = "[REDACTED]";
+function isIterable2(value) {
   return value !== null && value !== void 0 && typeof value !== "string" && typeof value[Symbol.iterator] === "function";
 }
-function appendStringSecret(value, results) {
+function appendStringSecret2(value, results) {
   const normalized = value.trim();
   if (!normalized) {
     return;
@@ -116809,32 +118097,32 @@ function appendStringSecret(value, results) {
   } catch {
   }
 }
-function appendSecretValues(value, results) {
+function appendSecretValues2(value, results) {
   if (value === null || value === void 0) {
     return;
   }
   if (typeof value === "string") {
-    appendStringSecret(value, results);
+    appendStringSecret2(value, results);
     return;
   }
   if (typeof value === "number" || typeof value === "boolean") {
-    appendStringSecret(String(value), results);
+    appendStringSecret2(String(value), results);
     return;
   }
-  if (Array.isArray(value) || isIterable(value)) {
+  if (Array.isArray(value) || isIterable2(value)) {
     for (const entry of value) {
-      appendSecretValues(entry, results);
+      appendSecretValues2(entry, results);
     }
   }
 }
-function normalizeSecretValues(secretValues) {
+function normalizeSecretValues2(secretValues) {
   const values = [];
-  appendSecretValues(secretValues, values);
+  appendSecretValues2(secretValues, values);
   return [...new Set(values)].sort((left, right) => right.length - left.length);
 }
-function redactSecrets(input, secretValues, replacement = REDACTED) {
+function redactSecrets2(input, secretValues, replacement = REDACTED2) {
   const source = String(input ?? "");
-  const secrets = normalizeSecretValues(secretValues);
+  const secrets = normalizeSecretValues2(secretValues);
   if (!source || secrets.length === 0) {
     return source;
   }
@@ -116845,13 +118133,13 @@ function redactSecrets(input, secretValues, replacement = REDACTED) {
     return sanitized.split(secret).join(replacement);
   }, source);
 }
-function createSecretMasker(secretValues, replacement = REDACTED) {
-  return (input) => redactSecrets(input, secretValues, replacement);
+function createSecretMasker(secretValues, replacement = REDACTED2) {
+  return (input) => redactSecrets2(input, secretValues, replacement);
 }
-function createMutableSecretMasker(initialSecretValues = [], replacement = REDACTED) {
-  const secrets = normalizeSecretValues(initialSecretValues);
+function createMutableSecretMasker(initialSecretValues = [], replacement = REDACTED2) {
+  const secrets = normalizeSecretValues2(initialSecretValues);
   return {
-    mask: (input) => redactSecrets(input, secrets, replacement),
+    mask: (input) => redactSecrets2(input, secrets, replacement),
     add(value) {
       const normalized = String(value ?? "").trim();
       if (normalized && !secrets.includes(normalized)) {
@@ -117281,12 +118569,12 @@ var RepoMutationService = class {
 };
 
 // src/lib/repo/context.ts
-function normalize(value) {
+function normalize2(value) {
   const trimmed = (value ?? "").trim();
   return trimmed.length > 0 ? trimmed : void 0;
 }
-function normalizeRepoUrl(url) {
-  const raw = normalize(url);
+function normalizeRepoUrl2(url) {
+  const raw = normalize2(url);
   if (!raw) {
     return void 0;
   }
@@ -117319,8 +118607,8 @@ function normalizeAzureReposSshPath2(remotePath) {
     ""
   );
 }
-function parseProvider(explicitProvider, repoUrl, env) {
-  const explicit = normalize(explicitProvider)?.toLowerCase();
+function parseProvider2(explicitProvider, repoUrl, env) {
+  const explicit = normalize2(explicitProvider)?.toLowerCase();
   if (explicit === "github" || explicit === "gitlab" || explicit === "bitbucket" || explicit === "azure-devops") {
     return explicit;
   }
@@ -117343,224 +118631,6 @@ function parseProvider(explicitProvider, repoUrl, env) {
   if (hostname === "dev.azure.com" || hostname.endsWith(".visualstudio.com")) {
     return "azure-devops";
   }
-  if (normalize(env.GITHUB_REPOSITORY)) {
-    return "github";
-  }
-  if (normalize(env.CI_PROJECT_PATH) || normalize(env.GITLAB_CI)) {
-    return "gitlab";
-  }
-  if (normalize(env.BITBUCKET_REPO_SLUG)) {
-    return "bitbucket";
-  }
-  if (normalize(env.BUILD_REPOSITORY_URI)) {
-    return "azure-devops";
-  }
-  return "unknown";
-}
-function detectRepoContext(input, env = process.env) {
-  const repoUrl = normalizeRepoUrl(input.repoUrl) ?? normalizeRepoUrl(
-    env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}` : void 0
-  ) ?? normalizeRepoUrl(env.CI_PROJECT_URL) ?? normalizeRepoUrl(env.BITBUCKET_GIT_HTTP_ORIGIN) ?? normalizeRepoUrl(env.BUILD_REPOSITORY_URI);
-  const repoSlug = normalize(input.repoSlug) ?? normalize(env.GITHUB_REPOSITORY) ?? normalize(env.CI_PROJECT_PATH) ?? (env.BITBUCKET_WORKSPACE && env.BITBUCKET_REPO_SLUG ? normalize(`${env.BITBUCKET_WORKSPACE}/${env.BITBUCKET_REPO_SLUG}`) : void 0) ?? normalize(env.BUILD_REPOSITORY_NAME);
-  const ref2 = normalize(input.ref) ?? normalize(env.GITHUB_REF_NAME) ?? normalize(env.CI_COMMIT_REF_NAME) ?? normalize(env.BITBUCKET_BRANCH) ?? normalize(env.BUILD_SOURCEBRANCHNAME);
-  const sha = normalize(input.sha) ?? normalize(env.GITHUB_SHA) ?? normalize(env.CI_COMMIT_SHA) ?? normalize(env.BITBUCKET_COMMIT) ?? normalize(env.BUILD_SOURCEVERSION);
-  const provider = parseProvider(input.gitProvider, repoUrl, env);
-  return {
-    provider,
-    repoUrl,
-    repoSlug,
-    ref: ref2,
-    sha
-  };
-}
-
-// node_modules/@postman-cs/automation-core/dist/ci-context.js
-function norm(value) {
-  const trimmed = (value ?? "").trim();
-  return trimmed.length > 0 ? trimmed : void 0;
-}
-function detectEventTrigger(env = process.env) {
-  const ghEvent = norm(env.GITHUB_EVENT_NAME)?.toLowerCase();
-  if (ghEvent) {
-    if (ghEvent === "push")
-      return "push";
-    if (ghEvent === "pull_request" || ghEvent === "pull_request_target")
-      return "pull_request";
-    if (ghEvent === "schedule")
-      return "schedule";
-    if (ghEvent === "workflow_dispatch" || ghEvent === "repository_dispatch")
-      return "manual";
-    return "other";
-  }
-  const glSource = norm(env.CI_PIPELINE_SOURCE)?.toLowerCase();
-  if (glSource) {
-    if (glSource === "push")
-      return "push";
-    if (glSource === "merge_request_event")
-      return "pull_request";
-    if (glSource === "schedule")
-      return "schedule";
-    if (glSource === "web" || glSource === "api" || glSource === "trigger" || glSource === "pipeline") {
-      return "manual";
-    }
-    return "other";
-  }
-  if (norm(env.BITBUCKET_PR_ID))
-    return "pull_request";
-  if (norm(env.CI) || norm(env.BUILD_BUILDID) || norm(env.JENKINS_URL) || norm(env.TEAMCITY_VERSION)) {
-    return "other";
-  }
-  return "unknown";
-}
-function detectRunnerOs(env = process.env) {
-  const runnerOs = norm(env.RUNNER_OS)?.toLowerCase();
-  if (runnerOs === "linux")
-    return "linux";
-  if (runnerOs === "macos")
-    return "macos";
-  if (runnerOs === "windows")
-    return "windows";
-  const platform2 = typeof process !== "undefined" ? process.platform : void 0;
-  if (platform2 === "linux")
-    return "linux";
-  if (platform2 === "darwin")
-    return "macos";
-  if (platform2 === "win32")
-    return "windows";
-  return "unknown";
-}
-function detectCiContext(env = process.env) {
-  const provider = detectCiProviderContext(env);
-  return {
-    ...provider,
-    eventTrigger: detectEventTrigger(env),
-    runnerOs: detectRunnerOs(env)
-  };
-}
-function detectCiProviderContext(env = process.env) {
-  if (norm(env.GITHUB_ACTIONS)) {
-    const runnerEnv = norm(env.RUNNER_ENVIRONMENT);
-    const runnerKind = runnerEnv === "github-hosted" ? "hosted" : runnerEnv === "self-hosted" ? "self-hosted" : "unknown";
-    return {
-      ciProvider: "github",
-      runId: norm(env.GITHUB_RUN_ID),
-      runnerKind
-    };
-  }
-  if (norm(env.GITLAB_CI)) {
-    return {
-      ciProvider: "gitlab",
-      runId: norm(env.CI_PIPELINE_ID) ?? norm(env.CI_PIPELINE_IID),
-      runnerKind: "unknown"
-    };
-  }
-  if (norm(env.CIRCLECI)) {
-    return {
-      ciProvider: "circleci",
-      runId: norm(env.CIRCLE_WORKFLOW_ID) ?? norm(env.CIRCLE_BUILD_NUM),
-      runnerKind: "unknown"
-    };
-  }
-  if (norm(env.BUILDKITE)) {
-    const computeType = norm(env.BUILDKITE_COMPUTE_TYPE);
-    const runnerKind = computeType === "hosted" ? "hosted" : computeType === "self-hosted" ? "self-hosted" : "unknown";
-    return {
-      ciProvider: "buildkite",
-      runId: norm(env.BUILDKITE_BUILD_ID) ?? norm(env.BUILDKITE_BUILD_NUMBER),
-      runnerKind
-    };
-  }
-  if (norm(env.TF_BUILD)) {
-    return {
-      ciProvider: "azure",
-      runId: norm(env.BUILD_BUILDID),
-      runnerKind: "unknown"
-    };
-  }
-  if (norm(env.CODEBUILD_BUILD_ID)) {
-    return {
-      ciProvider: "codebuild",
-      runId: norm(env.CODEBUILD_BUILD_ID),
-      runnerKind: "unknown"
-    };
-  }
-  if (norm(env.BITBUCKET_BUILD_NUMBER)) {
-    return {
-      ciProvider: "bitbucket",
-      runId: norm(env.BITBUCKET_BUILD_NUMBER),
-      runnerKind: "unknown"
-    };
-  }
-  if (norm(env.TEAMCITY_VERSION)) {
-    return {
-      ciProvider: "teamcity",
-      runId: norm(env.BUILD_NUMBER),
-      runnerKind: "self-hosted"
-    };
-  }
-  if (norm(env.HARNESS_BUILD_ID)) {
-    return {
-      ciProvider: "harness",
-      runId: norm(env.HARNESS_EXECUTION_ID) ?? norm(env.HARNESS_BUILD_ID),
-      runnerKind: "unknown"
-    };
-  }
-  if (norm(env.JENKINS_URL)) {
-    return {
-      ciProvider: "jenkins",
-      runId: norm(env.BUILD_ID) ?? norm(env.BUILD_NUMBER) ?? norm(env.BUILD_TAG),
-      runnerKind: "self-hosted"
-    };
-  }
-  if (norm(env.ATC_EXTERNAL_URL) || norm(env.BUILD_ID) && norm(env.BUILD_PIPELINE_NAME)) {
-    return {
-      ciProvider: "concourse",
-      runId: norm(env.BUILD_ID) ?? norm(env.BUILD_NAME),
-      runnerKind: "self-hosted"
-    };
-  }
-  if (norm(env.CI)) {
-    return { ciProvider: "other", runnerKind: "unknown" };
-  }
-  return { ciProvider: "unknown", runnerKind: "unknown" };
-}
-
-// node_modules/@postman-cs/automation-core/dist/repo-context.js
-function normalize2(value) {
-  const trimmed = (value ?? "").trim();
-  return trimmed.length > 0 ? trimmed : void 0;
-}
-function normalizeRepoUrl2(url) {
-  const raw = normalize2(url);
-  if (!raw) {
-    return void 0;
-  }
-  const sshMatch = raw.match(/^git@([^:]+):(.+?)(?:\.git)?$/);
-  if (sshMatch) {
-    const host = sshMatch[1];
-    const path6 = sshMatch[2];
-    return `https://${host}/${path6}`;
-  }
-  return raw.replace(/\.git$/, "");
-}
-function parseProvider2(explicitProvider, repoUrl, env) {
-  const explicit = normalize2(explicitProvider)?.toLowerCase();
-  if (explicit === "github" || explicit === "gitlab" || explicit === "bitbucket" || explicit === "azure-devops") {
-    return explicit;
-  }
-  const url = (repoUrl ?? "").toLowerCase();
-  if (url.includes("github")) {
-    return "github";
-  }
-  if (url.includes("gitlab")) {
-    return "gitlab";
-  }
-  if (url.includes("bitbucket")) {
-    return "bitbucket";
-  }
-  if (url.includes("dev.azure.com") || url.includes("visualstudio.com")) {
-    return "azure-devops";
-  }
   if (normalize2(env.GITHUB_REPOSITORY)) {
     return "github";
   }
@@ -117575,1036 +118645,22 @@ function parseProvider2(explicitProvider, repoUrl, env) {
   }
   return "unknown";
 }
-function classifyRefKind(env = process.env) {
-  const githubRefType = normalize2(env.GITHUB_REF_TYPE)?.toLowerCase();
-  const githubRef = normalize2(env.GITHUB_REF);
-  const azureRef = normalize2(env.BUILD_SOURCEBRANCH);
-  if (githubRefType === "tag" || githubRef?.startsWith("refs/tags/") || normalize2(env.CI_COMMIT_TAG) || normalize2(env.BITBUCKET_TAG) || azureRef?.startsWith("refs/tags/")) {
-    return "tag";
-  }
-  const githubRefName = normalize2(env.GITHUB_REF_NAME);
-  const githubDefault = normalize2(env.GITHUB_DEFAULT_BRANCH);
-  if (githubRefName && githubDefault) {
-    return githubRefName === githubDefault ? "default-branch" : "branch";
-  }
-  const gitlabRef = normalize2(env.CI_COMMIT_REF_NAME);
-  const gitlabDefault = normalize2(env.CI_DEFAULT_BRANCH);
-  if (gitlabRef && gitlabDefault) {
-    return gitlabRef === gitlabDefault ? "default-branch" : "branch";
-  }
-  if (githubRefName || githubRef?.startsWith("refs/heads/") || gitlabRef || normalize2(env.BITBUCKET_BRANCH) || normalize2(env.BUILD_SOURCEBRANCHNAME) || azureRef?.startsWith("refs/heads/")) {
-    return "branch";
-  }
-  return "unknown";
-}
 function detectRepoContext2(input, env = process.env) {
-  const repoUrl = normalizeRepoUrl2(input.repoUrl) ?? normalizeRepoUrl2(env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}` : void 0) ?? normalizeRepoUrl2(env.CI_PROJECT_URL) ?? normalizeRepoUrl2(env.BITBUCKET_GIT_HTTP_ORIGIN) ?? normalizeRepoUrl2(env.BUILD_REPOSITORY_URI);
+  const repoUrl = normalizeRepoUrl2(input.repoUrl) ?? normalizeRepoUrl2(
+    env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}` : void 0
+  ) ?? normalizeRepoUrl2(env.CI_PROJECT_URL) ?? normalizeRepoUrl2(env.BITBUCKET_GIT_HTTP_ORIGIN) ?? normalizeRepoUrl2(env.BUILD_REPOSITORY_URI);
   const repoSlug = normalize2(input.repoSlug) ?? normalize2(env.GITHUB_REPOSITORY) ?? normalize2(env.CI_PROJECT_PATH) ?? (env.BITBUCKET_WORKSPACE && env.BITBUCKET_REPO_SLUG ? normalize2(`${env.BITBUCKET_WORKSPACE}/${env.BITBUCKET_REPO_SLUG}`) : void 0) ?? normalize2(env.BUILD_REPOSITORY_NAME);
   const ref2 = normalize2(input.ref) ?? normalize2(env.GITHUB_REF_NAME) ?? normalize2(env.CI_COMMIT_REF_NAME) ?? normalize2(env.BITBUCKET_BRANCH) ?? normalize2(env.BUILD_SOURCEBRANCHNAME);
   const sha = normalize2(input.sha) ?? normalize2(env.GITHUB_SHA) ?? normalize2(env.CI_COMMIT_SHA) ?? normalize2(env.BITBUCKET_COMMIT) ?? normalize2(env.BUILD_SOURCEVERSION);
   const provider = parseProvider2(input.gitProvider, repoUrl, env);
-  const refKind = classifyRefKind(env);
   return {
     provider,
     repoUrl,
     repoSlug,
     ref: ref2,
-    sha,
-    refKind
+    sha
   };
 }
-
-// node_modules/@postman-cs/automation-core/dist/telemetry.js
-var import_node_crypto = require("node:crypto");
-var import_undici2 = __toESM(require_undici(), 1);
-var SCHEMA_VERSION = 3;
-var DEFAULT_TIMEOUT_MS = 1500;
-var DEFAULT_ENDPOINT = "https://events.pm-cse.dev/v1/events";
-var proxyDispatcher;
-function getProxyDispatcher() {
-  return proxyDispatcher ??= new import_undici2.EnvHttpProxyAgent();
-}
-function resolveActionVersion(explicit, env = process.env) {
-  if (explicit) {
-    return explicit;
-  }
-  const ref2 = env.GITHUB_ACTION_REF?.trim();
-  if (ref2) {
-    return ref2;
-  }
-  return typeof __ACTION_VERSION__ !== "undefined" && __ACTION_VERSION__ ? __ACTION_VERSION__ : "unknown";
-}
-function telemetryDisabled(env) {
-  const flag = String(env.POSTMAN_ACTIONS_TELEMETRY ?? "").trim().toLowerCase();
-  if (flag === "off" || flag === "0" || flag === "false" || flag === "no") {
-    return true;
-  }
-  const dnt = String(env.DO_NOT_TRACK ?? "").trim().toLowerCase();
-  if (dnt && dnt !== "0" && dnt !== "false") {
-    return true;
-  }
-  return false;
-}
-function sha256(value) {
-  return (0, import_node_crypto.createHash)("sha256").update(value).digest("hex");
-}
-function accountTypeFromConsumer(consumerType) {
-  const t2 = (consumerType ?? "").trim().toLowerCase();
-  if (!t2) {
-    return "unknown";
-  }
-  return t2 === "service_account" ? "service" : "user";
-}
-var noticeShown = false;
-function maybeNotice(logger) {
-  if (noticeShown || !logger) {
-    return;
-  }
-  noticeShown = true;
-  logger.info("note: postman-actions sends anonymous usage data (team id, action, CI provider, account type, run trigger, runner OS). Disable with POSTMAN_ACTIONS_TELEMETRY=off or DO_NOT_TRACK=1.");
-}
-function buildTelemetryEvent(params) {
-  const { action, actionVersion, teamId, accountType, outcome, env, now } = params;
-  const ci = detectCiContext(env);
-  const repo = detectRepoContext2({}, env);
-  const repoSlug = repo.repoSlug;
-  const repoSource = repoSlug ?? repo.repoUrl;
-  const owner = repoSlug && repoSlug.includes("/") ? repoSlug.split("/")[0] : void 0;
-  return {
-    schema_version: SCHEMA_VERSION,
-    event: "completion",
-    action,
-    action_version: actionVersion || "unknown",
-    team_id: teamId,
-    ci_provider: ci.ciProvider,
-    git_provider: repo.provider,
-    run_id: ci.runId,
-    runner_kind: ci.runnerKind,
-    repo_id: repoSource ? sha256(repoSource) : void 0,
-    org_id: owner ? sha256(owner) : void 0,
-    account_type: accountType,
-    event_trigger: ci.eventTrigger,
-    runner_os: ci.runnerOs,
-    ref_kind: repo.refKind,
-    outcome,
-    ts: now()
-  };
-}
-async function send(event, options) {
-  const env = options.env ?? process.env;
-  const endpoint = options.endpoint ?? env.POSTMAN_ACTIONS_TELEMETRY_ENDPOINT ?? DEFAULT_ENDPOINT;
-  const transport = options.transport ?? import_undici2.fetch;
-  const dispatcher = options.dispatcher ?? getProxyDispatcher();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  timer.unref?.();
-  const init = {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(event),
-    signal: controller.signal
-  };
-  init.dispatcher = dispatcher;
-  try {
-    await transport(endpoint, init);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-function createTelemetryContext(options) {
-  const env = options.env ?? process.env;
-  const now = options.now ?? Date.now;
-  const actionVersion = resolveActionVersion(options.actionVersion, env);
-  let teamId = "";
-  let accountType = "unknown";
-  let emitted = false;
-  return {
-    setTeamId(value) {
-      if (value) {
-        teamId = String(value);
-      }
-    },
-    setAccountType(consumerType) {
-      accountType = accountTypeFromConsumer(consumerType);
-    },
-    emitCompletion(outcome) {
-      if (emitted) {
-        return;
-      }
-      emitted = true;
-      try {
-        if (telemetryDisabled(env) || !teamId) {
-          return;
-        }
-        const event = buildTelemetryEvent({
-          action: options.action,
-          actionVersion,
-          teamId,
-          accountType,
-          outcome,
-          env,
-          now
-        });
-        maybeNotice(options.logger);
-        void send(event, options).catch(() => {
-        });
-      } catch {
-      }
-    }
-  };
-}
-
-// node_modules/@postman-cs/automation-core/dist/logger.js
-var LEVEL_ORDER = {
-  debug: 10,
-  info: 20,
-  warning: 30,
-  error: 40
-};
-function defaultCorrelationId() {
-  return Math.random().toString(36).slice(2, 10);
-}
-function resolveLogLevel(env = process.env) {
-  const explicit = String(env.POSTMAN_ACTIONS_LOG_LEVEL ?? "").trim().toLowerCase();
-  if (explicit === "debug" || explicit === "trace" || explicit === "verbose")
-    return "debug";
-  if (explicit === "info")
-    return "info";
-  if (explicit === "warn" || explicit === "warning")
-    return "warning";
-  if (explicit === "error" || explicit === "quiet")
-    return "error";
-  if (isTruthyFlag(env.RUNNER_DEBUG) || isTruthyFlag(env.ACTIONS_STEP_DEBUG))
-    return "debug";
-  if (isTruthyFlag(env.POSTMAN_ACTIONS_DEBUG))
-    return "debug";
-  return "info";
-}
-function isTruthyFlag(value) {
-  if (!value)
-    return false;
-  const flag = value.trim().toLowerCase();
-  return flag === "1" || flag === "true" || flag === "yes" || flag === "on";
-}
-function actionSink(core) {
-  return {
-    debug: (message) => core.debug?.(message),
-    info: (message) => core.info(message),
-    warning: (message) => (core.warning ?? core.info)(message),
-    error: (message) => (core.error ?? core.warning ?? core.info)(message),
-    startGroup: core.startGroup ? (name) => core.startGroup?.(name) : void 0,
-    endGroup: core.endGroup ? () => core.endGroup?.() : void 0,
-    isDebug: core.isDebug ? () => core.isDebug?.() ?? false : void 0
-  };
-}
-var MIN_SECRET_LENGTH = 4;
-function renderValue(value, maxLength = 512) {
-  if (value === void 0)
-    return "undefined";
-  if (value === null)
-    return "null";
-  if (typeof value === "string")
-    return truncate(value, maxLength);
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
-    return String(value);
-  }
-  if (value instanceof Error)
-    return truncate(describeError(value), maxLength);
-  if (Array.isArray(value)) {
-    return truncate(`[${value.map((entry) => renderValue(entry, 120)).join(", ")}]`, maxLength);
-  }
-  try {
-    return truncate(JSON.stringify(value) ?? String(value), maxLength);
-  } catch {
-    return "<unserializable>";
-  }
-}
-function truncate(text, maxLength) {
-  if (text.length <= maxLength)
-    return text;
-  return `${text.slice(0, maxLength)}\u2026 (+${text.length - maxLength} chars)`;
-}
-function describeError(error, maxDepth = 5) {
-  const parts = [];
-  let current2 = error;
-  let depth = 0;
-  while (current2 !== void 0 && current2 !== null && depth < maxDepth) {
-    if (current2 instanceof Error) {
-      const code = current2.code;
-      parts.push(code ? `${current2.name}[${code}]: ${current2.message}` : `${current2.name}: ${current2.message}`);
-      current2 = current2.cause;
-    } else if (typeof current2 === "object") {
-      try {
-        parts.push(JSON.stringify(current2) ?? String(current2));
-      } catch {
-        parts.push(String(current2));
-      }
-      current2 = void 0;
-    } else {
-      parts.push(String(current2));
-      current2 = void 0;
-    }
-    depth += 1;
-  }
-  if (parts.length === 0)
-    return "unknown error";
-  return parts.join(" <- caused by ");
-}
-function createLogger(options) {
-  const env = options.env ?? process.env;
-  const level = options.level ?? resolveLogLevel(env);
-  const secrets = options.secrets ?? /* @__PURE__ */ new Set();
-  const correlationId = options.correlationId ?? defaultCorrelationId();
-  const now = options.now ?? (() => Date.now());
-  const threshold = LEVEL_ORDER[level];
-  function addSecret(value) {
-    if (typeof value !== "string")
-      return;
-    const trimmed = value.trim();
-    if (trimmed.length < MIN_SECRET_LENGTH)
-      return;
-    secrets.add(trimmed);
-  }
-  function redact(text) {
-    let output = typeof text === "string" ? text : renderValue(text, 4096);
-    for (const secret of secrets) {
-      if (!secret)
-        continue;
-      output = output.split(secret).join("***");
-      const encoded = encodeURIComponent(secret);
-      if (encoded !== secret)
-        output = output.split(encoded).join("***");
-    }
-    return output;
-  }
-  function build2(baseFields) {
-    function emit(target, message, fields) {
-      if (LEVEL_ORDER[target] < threshold)
-        return;
-      const merged = { ...baseFields, ...fields ?? {} };
-      const rendered = Object.entries(merged).filter(([, value]) => value !== void 0).map(([key, value]) => `${key}=${redact(renderValue(value))}`).join(" ");
-      const line = rendered ? `${redact(message)} | ${rendered}` : redact(message);
-      switch (target) {
-        case "debug":
-          options.sink.debug(line);
-          break;
-        case "info":
-          options.sink.info(line);
-          break;
-        case "warning":
-          options.sink.warning(line);
-          break;
-        case "error":
-          options.sink.error(line);
-          break;
-      }
-    }
-    const logger = {
-      level,
-      correlationId,
-      addSecret,
-      redact,
-      isDebug: () => threshold <= LEVEL_ORDER.debug,
-      debug: (message, fields) => emit("debug", message, fields),
-      info: (message, fields) => emit("info", message, fields),
-      warning: (message, fields) => emit("warning", message, fields),
-      error: (message, fields) => emit("error", message, fields),
-      failure: (message, error, fields) => emit("error", message, { ...fields ?? {}, error: describeError(error) }),
-      child: (fields) => build2({ ...baseFields, ...fields }),
-      async phase(name, fn, fields) {
-        const scoped = build2({ ...baseFields, ...fields ?? {}, phase: name });
-        const started = now();
-        scoped.debug("phase start");
-        options.sink.startGroup?.(name);
-        try {
-          const result = await fn();
-          scoped.debug("phase ok", { duration_ms: Math.round(now() - started) });
-          return result;
-        } catch (error) {
-          scoped.failure("phase failed", error, { duration_ms: Math.round(now() - started) });
-          throw error;
-        } finally {
-          options.sink.endGroup?.();
-        }
-      }
-    };
-    return logger;
-  }
-  const root = build2({ run: correlationId, ...options.fields ?? {} });
-  return root;
-}
-
-// node_modules/@postman-cs/automation-core/dist/secrets-resolver.js
-var SECRETS_RESOLVER_PROVIDERS = ["none", "aws", "azure", "gcp"];
-var DEFAULT_SECRETS_RESOLVER_PROVIDER = "none";
-function parseSecretsResolverProvider(value, fallback = DEFAULT_SECRETS_RESOLVER_PROVIDER) {
-  const raw = String(value ?? "").trim().toLowerCase();
-  if (!raw)
-    return fallback;
-  if (raw === "true")
-    return "aws";
-  if (raw === "false" || raw === "off")
-    return "none";
-  if (SECRETS_RESOLVER_PROVIDERS.includes(raw)) {
-    return raw;
-  }
-  throw new Error(`SECRETS_RESOLVER_PROVIDER_INVALID: expected one of ${SECRETS_RESOLVER_PROVIDERS.join(", ")} (or legacy true/false), received "${value}"`);
-}
-function secretsResolverEnvironmentKeys(provider) {
-  switch (provider) {
-    case "aws":
-      return [
-        { key: "AWS_ACCESS_KEY_ID", secret: true },
-        { key: "AWS_SECRET_ACCESS_KEY", secret: true },
-        { key: "AWS_REGION", secret: false },
-        { key: "AWS_SECRET_NAME", secret: false }
-      ];
-    case "azure":
-      return [
-        { key: "AZURE_KEY_VAULT_NAME", secret: false },
-        { key: "AZURE_SECRET_NAME", secret: false },
-        { key: "AZURE_ACCESS_TOKEN", secret: true }
-      ];
-    case "gcp":
-      return [
-        { key: "GCP_PROJECT_ID", secret: false },
-        { key: "GCP_SECRET_NAME", secret: false },
-        { key: "GCP_ACCESS_TOKEN", secret: true }
-      ];
-    case "none":
-    default:
-      return [];
-  }
-}
-
-// node_modules/@postman-cs/automation-core/dist/http/http-error.js
-var REDACTED2 = "[REDACTED]";
-var SENSITIVE_HEADER_NAMES = /* @__PURE__ */ new Set([
-  "authorization",
-  "cookie",
-  "proxy-authorization",
-  "set-cookie",
-  "x-access-token",
-  "x-api-key"
-]);
-function isIterable2(value) {
-  return value !== null && value !== void 0 && typeof value !== "string" && typeof value[Symbol.iterator] === "function";
-}
-function appendStringSecret2(value, results) {
-  const normalized = value.trim();
-  if (!normalized)
-    return;
-  results.push(normalized);
-  try {
-    const encoded = encodeURIComponent(normalized);
-    if (encoded !== normalized)
-      results.push(encoded);
-  } catch {
-  }
-  try {
-    const url = new URL("http://localhost/");
-    url.password = normalized;
-    if (url.password && url.password !== normalized)
-      results.push(url.password);
-  } catch {
-  }
-}
-function appendSecretValues2(value, results) {
-  if (value === null || value === void 0)
-    return;
-  if (typeof value === "string") {
-    appendStringSecret2(value, results);
-    return;
-  }
-  if (typeof value === "number" || typeof value === "boolean") {
-    appendStringSecret2(String(value), results);
-    return;
-  }
-  if (Array.isArray(value) || isIterable2(value)) {
-    for (const entry of value)
-      appendSecretValues2(entry, results);
-  }
-}
-function normalizeSecretValues2(secretValues) {
-  const values = [];
-  appendSecretValues2(secretValues, values);
-  return [...new Set(values)].sort((left, right) => right.length - left.length);
-}
-function redactSecrets2(input, secretValues, replacement = REDACTED2) {
-  let output = String(input ?? "");
-  for (const secret of normalizeSecretValues2(secretValues)) {
-    output = output.split(secret).join(replacement);
-  }
-  return output;
-}
-function toOneLine(value) {
-  const source = String(value ?? "");
-  let output = "";
-  let pendingSpace = false;
-  for (let index = 0; index < source.length; index += 1) {
-    const code = source.charCodeAt(index);
-    if (code <= 32 || code === 127) {
-      pendingSpace = output.length > 0;
-      continue;
-    }
-    if (pendingSpace) {
-      output += " ";
-      pendingSpace = false;
-    }
-    output += source.charAt(index);
-  }
-  return output;
-}
-function headerEntries(headers) {
-  if (headers instanceof Headers)
-    return Array.from(headers.entries());
-  if (Array.isArray(headers)) {
-    return headers.map(([name, value]) => [name, String(value)]);
-  }
-  return Object.entries(headers).map(([name, value]) => [name, String(value)]);
-}
-function sanitizeHeaders(headers, secretValues) {
-  if (!headers)
-    return {};
-  const sanitized = {};
-  for (const [name, value] of headerEntries(headers)) {
-    const normalizedName = name.toLowerCase();
-    sanitized[normalizedName] = SENSITIVE_HEADER_NAMES.has(normalizedName) ? REDACTED2 : redactSecrets2(value, secretValues);
-  }
-  return sanitized;
-}
-function truncate2(value, limit) {
-  if (value.length <= limit)
-    return value;
-  return `${value.slice(0, limit)}...[truncated]`;
-}
-function buildMessage(init) {
-  if (init.message !== void 0)
-    return init.message;
-  const format = init.oneLine ? toOneLine : String;
-  const method = String(init.method || "GET").toUpperCase();
-  const status = `${init.status}${init.statusText ? ` ${init.statusText}` : ""}`;
-  const url = format(redactSecrets2(init.url, init.secretValues));
-  const body = format(truncate2(redactSecrets2(init.responseBody || "", init.secretValues), Math.max(0, init.bodyLimit ?? 800)));
-  return body ? `${method} ${url} failed: ${status} - ${body}` : `${method} ${url} failed: ${status}`;
-}
-var HttpError = class _HttpError extends Error {
-  method;
-  requestHeaders;
-  responseBody;
-  secretValues;
-  status;
-  statusText;
-  url;
-  constructor(initOrMessage, legacyStatus) {
-    const init = typeof initOrMessage === "string" ? {
-      method: "",
-      url: "",
-      status: legacyStatus ?? 0,
-      statusText: "",
-      message: initOrMessage
-    } : initOrMessage;
-    super(buildMessage(init));
-    this.name = "HttpError";
-    this.method = String(init.method || "GET").toUpperCase();
-    this.requestHeaders = init.requestHeaders;
-    this.responseBody = init.responseBody || "";
-    this.secretValues = init.secretValues;
-    this.status = init.status;
-    this.statusText = init.statusText;
-    this.url = init.url;
-  }
-  static async fromResponse(response, init) {
-    const responseBody = init.responseBody ?? await response.text().catch(() => "");
-    return new _HttpError({
-      ...init,
-      responseBody,
-      status: response.status,
-      statusText: response.statusText
-    });
-  }
-  toJSON() {
-    return {
-      method: this.method,
-      name: this.name,
-      requestHeaders: sanitizeHeaders(this.requestHeaders, this.secretValues),
-      responseBody: redactSecrets2(this.responseBody, this.secretValues),
-      status: this.status,
-      statusText: this.statusText,
-      url: redactSecrets2(this.url, this.secretValues)
-    };
-  }
-};
-
-// node_modules/@postman-cs/automation-core/dist/http/retry.js
-function sleep(delayMs) {
-  return new Promise((resolve3) => {
-    setTimeout(resolve3, delayMs);
-  });
-}
-function normalizeRetryOptions(options) {
-  return {
-    maxAttempts: Math.max(1, options.maxAttempts ?? 3),
-    delayMs: Math.max(0, options.delayMs ?? 2e3),
-    backoffMultiplier: Math.max(1, options.backoffMultiplier ?? 1),
-    maxDelayMs: options.maxDelayMs === void 0 ? Number.POSITIVE_INFINITY : Math.max(0, options.maxDelayMs),
-    onRetry: options.onRetry ?? (async () => void 0),
-    shouldRetry: options.shouldRetry ?? (() => true),
-    sleep: options.sleep ?? sleep
-  };
-}
-async function retry(operation, options = {}) {
-  const normalized = normalizeRetryOptions(options);
-  let nextDelayMs = normalized.delayMs;
-  for (let attempt = 1; attempt <= normalized.maxAttempts; attempt += 1) {
-    try {
-      return await operation();
-    } catch (error) {
-      const shouldRetry = attempt < normalized.maxAttempts && normalized.shouldRetry(error, {
-        attempt,
-        maxAttempts: normalized.maxAttempts
-      });
-      if (!shouldRetry)
-        throw error;
-      await normalized.onRetry({
-        attempt,
-        maxAttempts: normalized.maxAttempts,
-        delayMs: nextDelayMs,
-        error
-      });
-      await normalized.sleep(nextDelayMs);
-      nextDelayMs = Math.min(normalized.maxDelayMs, Math.round(nextDelayMs * normalized.backoffMultiplier));
-    }
-  }
-  throw new Error("Retry exhausted without returning or throwing");
-}
-function fullJitterDelayMs(attempt, baseMs = 400, capMs = 5e3, random = Math.random, rounding = "floor") {
-  const ceiling = Math.max(0, Math.min(Math.max(0, capMs), Math.max(0, baseMs) * 2 ** Math.max(0, attempt)));
-  const delay = random() * ceiling;
-  return rounding === "round" ? Math.round(delay) : Math.floor(delay);
-}
-function parseRetryAfterMs(value, nowMs = Date.now()) {
-  const trimmed = value?.trim();
-  if (!trimmed)
-    return void 0;
-  if (/^\d+$/.test(trimmed))
-    return Number(trimmed) * 1e3;
-  const dateMs = Date.parse(trimmed);
-  return Number.isNaN(dateMs) ? void 0 : Math.max(0, dateMs - nowMs);
-}
-function isTransientHttpStatus(status) {
-  return status === 408 || status === 429 || status >= 500;
-}
-var RETRYABLE_GATEWAY_BODY = /ESOCKETTIMEDOUT|ETIMEDOUT|ECONNRESET|serverError|downstream/i;
-function isRetryableGatewayFailure(status, body = "") {
-  return isTransientHttpStatus(status) || RETRYABLE_GATEWAY_BODY.test(body);
-}
-
-// node_modules/@postman-cs/automation-core/dist/http/gateway-client.js
-var DEFAULT_POSTMAN_BIFROST_BASE_URL = "https://bifrost-premium-https-v4.gw.postman.com";
-function isExpiredAuthError(status, body) {
-  return status === 401 || body.includes("UNAUTHENTICATED") || body.includes("authenticationError");
-}
-function asRecord(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-}
-function numericStatus(value) {
-  if (typeof value === "number" && Number.isFinite(value))
-    return value;
-  if (typeof value === "string" && /^\d+$/.test(value))
-    return Number(value);
-  return void 0;
-}
-function defaultSleep(ms) {
-  return new Promise((resolve3) => setTimeout(resolve3, ms));
-}
-function normalizedBaseUrl(value) {
-  return value.replace(/\/+$/, "");
-}
-var AccessTokenGatewayClient = class {
-  tokenProvider;
-  bifrostBaseUrl;
-  teamId;
-  orgMode;
-  fetchImpl;
-  secretMasker;
-  maxRetries;
-  fallbackBaseUrl;
-  fallbackOn;
-  retryBaseDelayMs;
-  retryMaxDelayMs;
-  jitterRounding;
-  requestTimeoutMs;
-  sleepImpl;
-  randomImpl;
-  appVersionProvider;
-  onRetry;
-  onRetryEvent;
-  refreshEmptyToken;
-  refreshOnInnerAuthError;
-  classifyInnerAuthError;
-  defaultInnerErrorStatus;
-  includeFallbackStatusInRetryEvent;
-  constructor(options) {
-    this.tokenProvider = options.tokenProvider;
-    this.bifrostBaseUrl = normalizedBaseUrl(String(options.bifrostBaseUrl || DEFAULT_POSTMAN_BIFROST_BASE_URL));
-    this.teamId = String(options.teamId || "").trim();
-    this.orgMode = options.orgMode ?? false;
-    this.fetchImpl = options.fetchImpl ?? fetch;
-    this.secretMasker = options.secretMasker ?? ((input) => redactSecrets2(input, [this.tokenProvider.current()]));
-    this.maxRetries = Math.max(0, options.maxRetries ?? 3);
-    const fallbackDisabled = (options.env ?? process.env).POSTMAN_ITEM_CREATE_FALLBACK === "off";
-    this.fallbackBaseUrl = fallbackDisabled || !options.fallbackBaseUrl ? void 0 : normalizedBaseUrl(options.fallbackBaseUrl);
-    this.fallbackOn = options.fallbackOn ?? "error";
-    this.retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? 400);
-    this.retryMaxDelayMs = Math.max(0, options.retryMaxDelayMs ?? 5e3);
-    this.jitterRounding = options.jitterRounding ?? "floor";
-    this.requestTimeoutMs = Math.max(0, options.requestTimeoutMs ?? 3e4);
-    this.sleepImpl = options.sleepImpl ?? defaultSleep;
-    this.randomImpl = options.randomImpl ?? Math.random;
-    this.appVersionProvider = options.appVersionProvider;
-    this.onRetry = options.onRetry;
-    this.onRetryEvent = options.onRetryEvent;
-    this.refreshEmptyToken = options.refreshEmptyToken ?? true;
-    this.refreshOnInnerAuthError = options.refreshOnInnerAuthError ?? false;
-    this.classifyInnerAuthError = options.classifyInnerAuthError ?? false;
-    this.defaultInnerErrorStatus = options.defaultInnerErrorStatus ?? 502;
-    this.includeFallbackStatusInRetryEvent = options.includeFallbackStatusInRetryEvent ?? true;
-  }
-  configureTeamContext(teamId, orgMode) {
-    this.teamId = String(teamId || "").trim();
-    this.orgMode = orgMode;
-  }
-  async resolveAppVersion() {
-    if (this.appVersionProvider?.resolve)
-      return this.appVersionProvider.resolve();
-    if (this.appVersionProvider?.get)
-      return this.appVersionProvider.get();
-    return void 0;
-  }
-  async buildHeaders(extra) {
-    const headers = {
-      "Content-Type": "application/json",
-      ...extra ?? {}
-    };
-    headers["x-access-token"] = this.tokenProvider.current();
-    if (this.teamId && this.orgMode)
-      headers["x-entity-team-id"] = this.teamId;
-    const appVersion = await this.resolveAppVersion();
-    if (appVersion)
-      headers["x-app-version"] = appVersion;
-    return headers;
-  }
-  errorHeaders(extra) {
-    return {
-      "Content-Type": "application/json",
-      ...extra ?? {},
-      "x-access-token": this.tokenProvider.current(),
-      ...this.teamId && this.orgMode ? { "x-entity-team-id": this.teamId } : {}
-    };
-  }
-  async send(request, baseUrl = this.bifrostBaseUrl) {
-    return this.fetchWithDeadline(`${baseUrl}/ws/proxy`, {
-      method: "POST",
-      headers: await this.buildHeaders(request.headers),
-      body: JSON.stringify({
-        service: request.service,
-        method: request.method,
-        path: request.path,
-        ...request.query !== void 0 ? { query: request.query } : {},
-        ...request.body !== void 0 ? { body: request.body } : {}
-      })
-    });
-  }
-  async sendDirect(request) {
-    const method = request.method ?? "get";
-    return this.fetchWithDeadline(`${this.bifrostBaseUrl}${request.path}`, {
-      method: method.toUpperCase(),
-      headers: await this.buildHeaders(request.headers),
-      ...request.body === void 0 ? {} : { body: JSON.stringify(request.body) }
-    });
-  }
-  async fetchWithDeadline(url, init) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
-    try {
-      return await this.fetchImpl(url, { ...init, signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  detectInnerStatus(body) {
-    const trimmed = body.trim();
-    if (!trimmed)
-      return void 0;
-    let parsed;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return void 0;
-    }
-    const envelope = asRecord(parsed);
-    if (!envelope)
-      return void 0;
-    const error = envelope.error;
-    const errorRecord = asRecord(error);
-    const source = errorRecord ?? envelope;
-    const status = numericStatus(source.status) ?? numericStatus(source.statusCode) ?? numericStatus(envelope.status) ?? numericStatus(envelope.statusCode);
-    const hasError = error !== void 0 && error !== null && !(errorRecord && Object.keys(errorRecord).length === 0) || source.success === false || envelope.success === false || status !== void 0 && status >= 400;
-    if (!hasError)
-      return void 0;
-    if (status !== void 0 && status >= 400)
-      return status;
-    if (this.classifyInnerAuthError && isExpiredAuthError(0, body))
-      return 401;
-    return this.defaultInnerErrorStatus;
-  }
-  async inspect(response) {
-    const body = await response.text().catch(() => "");
-    return {
-      response,
-      body,
-      ...response.ok ? { innerStatus: this.detectInnerStatus(body) } : {}
-    };
-  }
-  resolveRetryMode(request, options) {
-    if (request.retry)
-      return request.retry;
-    if (options.retryTransient !== void 0) {
-      return options.retryTransient ? "safe" : "none";
-    }
-    if (request.maxRetries !== void 0) {
-      return request.maxRetries > 0 ? "safe" : "none";
-    }
-    return request.method === "get" ? "safe" : "none";
-  }
-  shouldRetry(mode, status, body) {
-    if (mode === "rate-limit")
-      return status === 429;
-    return mode === "safe" && isRetryableGatewayFailure(status, body);
-  }
-  retryDelayMs(attempt, retryAfterMs) {
-    if (retryAfterMs !== void 0)
-      return Math.min(this.retryMaxDelayMs, retryAfterMs);
-    return fullJitterDelayMs(attempt, this.retryBaseDelayMs, this.retryMaxDelayMs, this.randomImpl, this.jitterRounding);
-  }
-  emitRetryEvent(event) {
-    this.onRetryEvent?.(event);
-    if (this.onRetry && this.onRetry !== this.onRetryEvent)
-      this.onRetry(event);
-  }
-  fallbackEligible(request, retryMode, transient) {
-    if (!this.fallbackBaseUrl || request.fallback === "none")
-      return false;
-    if (retryMode !== "safe" && request.fallback !== "auto")
-      return false;
-    return this.fallbackOn === "error" || transient;
-  }
-  async attemptFallback(request, retryMode, transient, status) {
-    if (!this.fallbackEligible(request, retryMode, transient))
-      return null;
-    this.emitRetryEvent({
-      class: "fallback",
-      ...this.includeFallbackStatusInRetryEvent && status !== void 0 ? { status } : {},
-      attempt: 1,
-      delay: 0
-    });
-    let inspected;
-    try {
-      inspected = await this.inspect(await this.send(request, this.fallbackBaseUrl));
-    } catch {
-      return null;
-    }
-    const effectiveStatus = inspected.innerStatus ?? inspected.response.status;
-    if (inspected.response.ok && inspected.innerStatus === void 0) {
-      return this.rebuildResponse(inspected.response, inspected.body);
-    }
-    if (isRetryableGatewayFailure(effectiveStatus, inspected.body))
-      return null;
-    if (inspected.innerStatus !== void 0) {
-      throw this.toInnerHttpError(request, inspected.innerStatus, inspected.body);
-    }
-    throw this.toHttpError(request, inspected.response, inspected.body);
-  }
-  async request(request, options = {}) {
-    if (this.refreshEmptyToken && !this.tokenProvider.current() && this.tokenProvider.canRefresh()) {
-      await this.tokenProvider.refresh();
-    }
-    const retryMode = this.resolveRetryMode(request, options);
-    const maxRetries = Math.max(0, request.maxRetries ?? this.maxRetries);
-    let attempt = 0;
-    let authRefreshed = false;
-    for (; ; ) {
-      let inspected;
-      try {
-        inspected = await this.inspect(await this.send(request));
-      } catch (error) {
-        if (retryMode === "safe" && attempt < maxRetries) {
-          const delay = this.retryDelayMs(attempt);
-          attempt += 1;
-          this.emitRetryEvent({ class: "transport", attempt, delay });
-          await this.sleepImpl(delay);
-          continue;
-        }
-        const fallback2 = await this.attemptFallback(request, retryMode, true);
-        if (fallback2)
-          return fallback2;
-        throw error;
-      }
-      const effectiveStatus = inspected.innerStatus ?? inspected.response.status;
-      if (inspected.response.ok && inspected.innerStatus === void 0) {
-        return this.rebuildResponse(inspected.response, inspected.body);
-      }
-      const authFailure = isExpiredAuthError(effectiveStatus, inspected.body);
-      const refreshAllowed = inspected.innerStatus === void 0 || this.refreshOnInnerAuthError;
-      if (!authRefreshed && authFailure && refreshAllowed && this.tokenProvider.canRefresh()) {
-        authRefreshed = true;
-        this.emitRetryEvent({
-          class: "auth",
-          status: effectiveStatus,
-          attempt: 1,
-          delay: 0
-        });
-        await this.tokenProvider.refresh();
-        continue;
-      }
-      const transient = isRetryableGatewayFailure(effectiveStatus, inspected.body);
-      if (this.shouldRetry(retryMode, effectiveStatus, inspected.body) && attempt < maxRetries) {
-        const retryAfterMs = inspected.innerStatus === void 0 ? parseRetryAfterMs(inspected.response.headers.get("retry-after")) : void 0;
-        const delay = this.retryDelayMs(attempt, retryAfterMs);
-        attempt += 1;
-        this.emitRetryEvent({
-          class: inspected.innerStatus === void 0 ? "http" : "inner",
-          status: effectiveStatus,
-          attempt,
-          delay
-        });
-        await this.sleepImpl(delay);
-        continue;
-      }
-      const fallback = await this.attemptFallback(request, retryMode, transient, effectiveStatus);
-      if (fallback)
-        return fallback;
-      if (inspected.innerStatus !== void 0) {
-        throw this.toInnerHttpError(request, inspected.innerStatus, inspected.body);
-      }
-      throw this.toHttpError(request, inspected.response, inspected.body);
-    }
-  }
-  async requestJson(request, options = {}) {
-    const response = await this.request(request, options);
-    return this.responseJson(response);
-  }
-  async requestDirectJson(requestOrPath) {
-    const request = typeof requestOrPath === "string" ? { path: requestOrPath, method: "get" } : requestOrPath;
-    if (!request.path.startsWith("/")) {
-      throw new Error(`Direct Bifrost path must start with '/': ${request.path}`);
-    }
-    if (this.refreshEmptyToken && !this.tokenProvider.current() && this.tokenProvider.canRefresh()) {
-      await this.tokenProvider.refresh();
-    }
-    const method = request.method ?? "get";
-    const retryMode = request.retry ?? (method === "get" ? "safe" : "none");
-    const maxRetries = Math.max(0, request.maxRetries ?? this.maxRetries);
-    let attempt = 0;
-    let authRefreshed = false;
-    for (; ; ) {
-      let response;
-      try {
-        response = await this.sendDirect(request);
-      } catch (error) {
-        if (retryMode === "safe" && attempt < maxRetries) {
-          const delay = this.retryDelayMs(attempt);
-          attempt += 1;
-          this.emitRetryEvent({ class: "transport", attempt, delay });
-          await this.sleepImpl(delay);
-          continue;
-        }
-        throw error;
-      }
-      const body = await response.text().catch(() => "");
-      if (response.ok)
-        return this.textJson(body);
-      if (!authRefreshed && isExpiredAuthError(response.status, body) && this.tokenProvider.canRefresh()) {
-        authRefreshed = true;
-        this.emitRetryEvent({
-          class: "auth",
-          status: response.status,
-          attempt: 1,
-          delay: 0
-        });
-        await this.tokenProvider.refresh();
-        continue;
-      }
-      if (this.shouldRetry(retryMode, response.status, body) && attempt < maxRetries) {
-        const delay = this.retryDelayMs(attempt, parseRetryAfterMs(response.headers.get("retry-after")));
-        attempt += 1;
-        this.emitRetryEvent({
-          class: "http",
-          status: response.status,
-          attempt,
-          delay
-        });
-        await this.sleepImpl(delay);
-        continue;
-      }
-      throw this.toDirectHttpError(request, response, body);
-    }
-  }
-  async responseJson(response) {
-    return this.textJson(await response.text().catch(() => ""));
-  }
-  textJson(text) {
-    if (!text.trim())
-      return null;
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-  rebuildResponse(response, body) {
-    const nullBody = response.status === 204 || response.status === 205 || response.status === 304;
-    return new Response(nullBody ? null : body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers
-    });
-  }
-  toHttpError(request, response, body) {
-    return new HttpError({
-      method: request.method.toUpperCase(),
-      url: `${this.bifrostBaseUrl}/ws/proxy (${request.service}: ${request.method} ${request.path})`,
-      status: response.status,
-      statusText: response.statusText,
-      requestHeaders: this.errorHeaders(request.headers),
-      responseBody: this.secretMasker(body),
-      secretValues: [this.tokenProvider.current()]
-    });
-  }
-  toInnerHttpError(request, status, body) {
-    return new HttpError({
-      method: request.method.toUpperCase(),
-      url: `${this.bifrostBaseUrl}/ws/proxy (${request.service}: ${request.method} ${request.path}) [inner]`,
-      status,
-      statusText: "Inner Error",
-      requestHeaders: this.errorHeaders(request.headers),
-      responseBody: this.secretMasker(body),
-      secretValues: [this.tokenProvider.current()]
-    });
-  }
-  toDirectHttpError(request, response, body) {
-    return new HttpError({
-      method: (request.method ?? "get").toUpperCase(),
-      url: `${this.bifrostBaseUrl}${request.path}`,
-      status: response.status,
-      statusText: response.statusText,
-      requestHeaders: this.errorHeaders(request.headers),
-      responseBody: this.secretMasker(body),
-      secretValues: [this.tokenProvider.current()]
-    });
-  }
-};
 
 // src/action-version.ts
 var import_node_fs3 = require("node:fs");
@@ -118900,7 +118956,8 @@ function crossCheckIdentities(args) {
   if (pmakTeamId && sessionTeamId && pmakTeamId !== sessionTeamId) {
     const level = args.mode === "enforce" ? "fail" : "note";
     const lead = level === "fail" ? "credential preflight FAILED" : "credential preflight note";
-    const fix = level === "fail" ? "Use one credential pair from a single parent org: re-mint the access token from the same parent org as postman-api-key (postman-resolve-service-token-action, or POST https://api.getpostman.com/service-account-tokens with that team's PMAK), or set postman-api-key to the matching parent org." : "Use one credential pair from a single parent org. Set credential-preflight: enforce to fail the run on this condition.";
+    const apiBase = String(args.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, "");
+    const fix = level === "fail" ? `Use one credential pair from a single parent org: re-mint the access token from the same parent org as postman-api-key (postman-resolve-service-token-action, or POST ${apiBase}/service-account-tokens with that team's PMAK), or set postman-api-key to the matching parent org.` : "Use one credential pair from a single parent org. Set credential-preflight: enforce to fail the run on this condition.";
     return {
       ok: false,
       level,
@@ -118991,8 +119048,9 @@ async function runCredentialPreflight(args) {
       );
     }
   } else {
+    const apiBase = String(args.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, "");
     const failure = getSessionResolutionFailure();
-    const detail = failure === "auth" ? "the access token was rejected by iapub (401/403), so it is invalid or expired. Re-mint it with postman-resolve-service-token-action (or POST https://api.getpostman.com/service-account-tokens) and re-run." : "iapub was unreachable after retries (network or 5xx). This is usually transient; re-run the job.";
+    const detail = failure === "auth" ? `the access token was rejected by iapub (401/403), so it is invalid or expired. Re-mint it with postman-resolve-service-token-action (or POST ${apiBase}/service-account-tokens) and re-run.` : "iapub was unreachable after retries (network or 5xx). This is usually transient; re-run the job.";
     const base = "postman: credential preflight could not resolve the access-token session identity from iapub: " + detail;
     if (args.mode === "enforce") {
       throw new Error(
@@ -119007,6 +119065,7 @@ async function runCredentialPreflight(args) {
     return;
   }
   const result = crossCheckIdentities({
+    apiBaseUrl: args.apiBaseUrl,
     pmak,
     session,
     workspaceTeamId: args.workspaceTeamId,
@@ -119029,8 +119088,9 @@ async function runCredentialPreflight(args) {
 
 // src/lib/postman/error-advice.ts
 var WORKSPACE_PERSONAL_ONLY_ADVICE = "Workspace creation failed: This may be an Org-mode account that requires a workspace-team-id input. The Postman API does not allow creating team workspaces at the organization level. Use the workspace-team-id input to specify which sub-team should own this workspace.";
-function expiryAdvice(code) {
-  return `postman: Bifrost rejected the access token (${code}). Service-account access tokens expire after about 1 to 1.5 hours; this run likely outlived its token. Re-mint a fresh token (postman-resolve-service-token-action, or POST https://api.getpostman.com/service-account-tokens) and re-run. If it was just minted, confirm postman-access-token is the token for the same parent org as postman-api-key.`;
+function expiryAdvice(code, apiBaseUrl) {
+  const apiBase = String(apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, "");
+  return `postman: Bifrost rejected the access token (${code}). Service-account access tokens expire after about 1 to 1.5 hours; this run likely outlived its token. Re-mint a fresh token (postman-resolve-service-token-action, or POST ${apiBase}/service-account-tokens) and re-run. If it was just minted, confirm postman-access-token is the token for the same parent org as postman-api-key.`;
 }
 function forbiddenAdvice(ctx) {
   const sessionDetail = ctx.sessionTeamId ? ` while the access token is valid (it resolved to team ${ctx.sessionTeamId}${ctx.sessionRoles && ctx.sessionRoles.length > 0 ? `, roles [${ctx.sessionRoles.join(", ")}]` : ""}${ctx.sessionConsumerType ? `, consumerType ${ctx.sessionConsumerType}` : ""} at preflight)` : "";
@@ -119040,10 +119100,10 @@ function forbiddenAdvice(ctx) {
 }
 function buildAdvice(status, body, ctx) {
   if (body.includes("UNAUTHENTICATED")) {
-    return expiryAdvice("UNAUTHENTICATED");
+    return expiryAdvice("UNAUTHENTICATED", ctx.apiBaseUrl);
   }
   if (body.includes("authenticationError")) {
-    return expiryAdvice("authenticationError");
+    return expiryAdvice("authenticationError", ctx.apiBaseUrl);
   }
   if (body.includes("Only personal workspaces")) {
     return WORKSPACE_PERSONAL_ONLY_ADVICE;
@@ -119072,7 +119132,7 @@ function adviseFromHttpError(err, ctx) {
 }
 
 // src/lib/postman/app-version.ts
-var UPDATE_URL = "https://dl.pstmn.io/update/status?currentVersion=12.0.0&platform=osx_arm64";
+var UPDATE_URL = `${POSTMAN_ENDPOINTS.prod.us.appVersionBaseUrl}/update/status?currentVersion=12.0.0&platform=osx_arm64`;
 var FLOOR_VERSION = "12.0.0";
 var VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 var PostmanAppVersionProvider = class {
@@ -119120,25 +119180,33 @@ function extractDuplicateWorkspaceId(body) {
 var BifrostInternalIntegrationAdapter = class {
   accessToken;
   getAccessToken;
+  apiBaseUrl;
   bifrostBaseUrl;
   fetchImpl;
   orgMode;
   secretMasker;
   teamId;
+  webBaseUrl;
   workerBaseUrl;
   gateway;
   appVersionProvider;
   constructor(options) {
     this.accessToken = String(options.accessToken || "").trim();
     this.getAccessToken = options.getAccessToken;
+    this.apiBaseUrl = String(
+      options.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl
+    ).replace(/\/+$/, "");
     this.bifrostBaseUrl = String(
       options.bifrostBaseUrl || POSTMAN_ENDPOINT_PROFILES.prod.bifrostBaseUrl
     ).replace(/\/+$/, "");
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.orgMode = options.orgMode ?? false;
     this.teamId = String(options.teamId || "").trim();
+    this.webBaseUrl = String(
+      options.webBaseUrl || POSTMAN_ENDPOINTS.prod.us.webBaseUrl
+    ).replace(/\/+$/, "");
     this.workerBaseUrl = String(
-      options.workerBaseUrl || "https://catalog-admin.postman-account2009.workers.dev"
+      options.workerBaseUrl || POSTMAN_ENDPOINT_PROFILES.prod.workerBaseUrl
     ).replace(/\/+$/, "");
     this.gateway = options.gateway;
     this.appVersionProvider = options.appVersionProvider ?? defaultPostmanAppVersionProvider;
@@ -119166,6 +119234,7 @@ var BifrostInternalIntegrationAdapter = class {
     const session = getMemoizedSessionIdentity();
     return {
       operation,
+      apiBaseUrl: this.apiBaseUrl,
       hasAccessToken: Boolean(this.currentToken()),
       sessionTeamId: session?.teamId,
       sessionRoles: session?.roles,
@@ -119461,7 +119530,7 @@ var BifrostInternalIntegrationAdapter = class {
     } catch {
     }
     if (workspaceName) {
-      return `${base} That workspace is "${workspaceName}" (https://go.postman.co/workspace/${existingWorkspaceId}). To reuse it, pass workspace-id: ${existingWorkspaceId} or set the POSTMAN_WORKSPACE_ID repository variable to it. To link this workspace instead, disconnect the repository from "${workspaceName}" in Workspace Settings or delete that workspace (deleting a workspace also removes its repository link record), then re-run.`;
+      return `${base} That workspace is "${workspaceName}" (${this.webBaseUrl}/workspace/${existingWorkspaceId}). To reuse it, pass workspace-id: ${existingWorkspaceId} or set the POSTMAN_WORKSPACE_ID repository variable to it. To link this workspace instead, disconnect the repository from "${workspaceName}" in Workspace Settings or delete that workspace (deleting a workspace also removes its repository link record), then re-run.`;
     }
     if (lookupStatus === 401 || lookupStatus === 403) {
       return `${base} That workspace exists but is invisible to the credentials this action runs with. This usually means an org-mode onboarding run created it without workspace-team-id, leaving it with personal visibility that hides it from teammates, other API keys, and the API Catalog; it may also belong to another sub-team. Ask whoever created it (or a team admin) to disconnect the repository from that workspace or delete it (deleting a workspace also removes its repository link record), then re-run.`;
@@ -119785,7 +119854,7 @@ var postmanRepoSyncActionContract = {
       required: false
     },
     "postman-region": {
-      description: "Postman data residency region for public API and Postman CLI calls. One of: us or eu.",
+      description: "Postman data residency region for API, gateway, identity, and Postman CLI calls. One of: us or eu.",
       required: false,
       default: "us",
       allowedValues: ["us", "eu"]
@@ -128009,7 +128078,7 @@ function createAssetProjectName(inputs, releaseLabel) {
   return inputs.projectName;
 }
 function resolveInputs(env = process.env) {
-  const repoContext = detectRepoContext(
+  const repoContext = detectRepoContext2(
     {
       repoUrl: getInput("repo-url", env),
       gitProvider: getInput("git-provider", env)
@@ -128107,8 +128176,14 @@ function resolveInputs(env = process.env) {
     postmanWorkerBase: endpointProfile.workerBaseUrl,
     postmanCliInstallUrl: endpointProfile.cliInstallUrl,
     postmanCliWindowsInstallUrl: endpointProfile.cliWindowsInstallUrl,
-    postmanIapubBase: endpointProfile.iapubBaseUrl
+    postmanIapubBase: endpointProfile.iapubBaseUrl,
+    postmanWebBase: resolvePostmanEndpoints(postmanStack, postmanRegion).webBaseUrl
   };
+}
+function resolveWebBaseUrl(inputs) {
+  const configured = String(inputs.postmanWebBase || "").trim();
+  const base = configured || resolvePostmanEndpoints(inputs.postmanStack ?? "prod", inputs.postmanRegion ?? "us").webBaseUrl;
+  return base.replace(/\/+$/, "");
 }
 function buildBranchAssetMarker(decision, inputs, now = /* @__PURE__ */ new Date()) {
   if (decision.tier !== "preview" && decision.tier !== "channel") {
@@ -129893,7 +129968,7 @@ async function commitAndPushGeneratedFiles(inputs, dependencies, privateMockAuth
       if (inputs.ciWorkflowPath.endsWith(".github/workflows/ci.yml") || inputs.ciWorkflowPath === ".github/workflows/ci.yml") {
         assertPathWithinCwd(gcPath, "preview GC workflow path");
         ensureDir(".github/workflows");
-        (0, import_node_fs6.writeFileSync)(gcPath, renderGcWorkflowTemplate());
+        (0, import_node_fs6.writeFileSync)(gcPath, renderGcWorkflowTemplate({ postmanRegion: inputs.postmanRegion, postmanStack: inputs.postmanStack }));
       }
     }
   }
@@ -130531,7 +130606,7 @@ async function runRepoSyncInner(inputs, dependencies, executionContext) {
       const tag = await dependencies.postman.tagSpecVersion(inputs.specId, tagName);
       outputs["spec-version-tag"] = tag.name || tagName;
       if (tag.id) {
-        outputs["spec-version-url"] = `https://web.postman.co/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(tag.id)}&versionLabel=${encodeURIComponent(tag.name || tagName)}`;
+        outputs["spec-version-url"] = `${resolveWebBaseUrl(inputs)}/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(tag.id)}&versionLabel=${encodeURIComponent(tag.name || tagName)}`;
       }
       dependencies.core.info(`Tagged spec version at finalize: ${tag.name || tagName}`);
     } catch (error) {
@@ -130551,7 +130626,7 @@ async function runRepoSyncInner(inputs, dependencies, executionContext) {
         const latest = tags[0];
         if (!listError && latest && (latest.name === tagName || /\([0-9a-f]{7}\)$/.test(latest.name) || /^[0-9a-f]{7}$/.test(latest.name))) {
           outputs["spec-version-tag"] = latest.name;
-          outputs["spec-version-url"] = `https://web.postman.co/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(latest.id)}&versionLabel=${encodeURIComponent(latest.name)}`;
+          outputs["spec-version-url"] = `${resolveWebBaseUrl(inputs)}/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(latest.id)}&versionLabel=${encodeURIComponent(latest.name)}`;
           dependencies.core.info(`Latest changelog group already tagged as "${latest.name}"; adopting.`);
         } else if (listError) {
           dependencies.core.warning(
@@ -130641,8 +130716,10 @@ async function resolvePostmanApiKeyAndTeamId(inputs, actionCore, _actionExec, ma
     actionCore.info("Generating a new Postman API key using postman-access-token...");
     const internalIntegration = createInternalIntegrationAdapter({
       accessToken: inputs.postmanAccessToken,
+      apiBaseUrl: inputs.postmanApiBase,
       backend: inputs.integrationBackend,
       bifrostBaseUrl: inputs.postmanBifrostBase,
+      webBaseUrl: resolveWebBaseUrl(inputs),
       workerBaseUrl: inputs.postmanWorkerBase,
       orgMode: inputs.orgMode,
       teamId,
@@ -130891,11 +130968,11 @@ function createRepoSyncDependencies(inputs, resolved, factories, options = {}) {
   }) : void 0;
   const internalIntegration = createInternalIntegrationAdapter({
     accessToken: inputs.postmanAccessToken,
-    // Live accessor so a gateway-triggered re-mint propagates to the
-    // governance / workspace-link / identity Bifrost calls too.
     getAccessToken: () => tokenProvider.current(),
+    apiBaseUrl: inputs.postmanApiBase,
     backend: inputs.integrationBackend,
     bifrostBaseUrl: inputs.postmanBifrostBase,
+    webBaseUrl: resolveWebBaseUrl(inputs),
     workerBaseUrl: inputs.postmanWorkerBase,
     orgMode: inputs.orgMode,
     teamId: resolved.teamId,

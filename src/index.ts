@@ -32,6 +32,7 @@ import {
   createLogger,
   createTelemetryContext,
   parseSecretsResolverProvider,
+  resolvePostmanEndpoints,
   secretsResolverEnvironmentKeys,
   type Logger,
   type SecretsResolverProvider
@@ -189,6 +190,7 @@ export interface ResolvedInputs {
   postmanCliInstallUrl: string;
   postmanCliWindowsInstallUrl?: string;
   postmanIapubBase: string;
+  postmanWebBase?: string;
   /** Cloud secret store the generated environments seed credential slots for. */
   secretsResolverProvider: SecretsResolverProvider;
 }
@@ -841,8 +843,19 @@ export function resolveInputs(env: NodeJS.ProcessEnv = process.env): ResolvedInp
     postmanWorkerBase: endpointProfile.workerBaseUrl,
     postmanCliInstallUrl: endpointProfile.cliInstallUrl,
     postmanCliWindowsInstallUrl: endpointProfile.cliWindowsInstallUrl,
-    postmanIapubBase: endpointProfile.iapubBaseUrl
+    postmanIapubBase: endpointProfile.iapubBaseUrl,
+    postmanWebBase: resolvePostmanEndpoints(postmanStack, postmanRegion).webBaseUrl
   };
+}
+
+function resolveWebBaseUrl(
+  inputs: Pick<ResolvedInputs, 'postmanWebBase' | 'postmanStack' | 'postmanRegion'>
+): string {
+  const configured = String(inputs.postmanWebBase || '').trim();
+  const base =
+    configured ||
+    resolvePostmanEndpoints(inputs.postmanStack ?? 'prod', inputs.postmanRegion ?? 'us').webBaseUrl;
+  return base.replace(/\/+$/, '');
 }
 
 /**
@@ -3413,7 +3426,7 @@ async function commitAndPushGeneratedFiles(
       if (inputs.ciWorkflowPath.endsWith('.github/workflows/ci.yml') || inputs.ciWorkflowPath === '.github/workflows/ci.yml') {
         assertPathWithinCwd(gcPath, 'preview GC workflow path');
         ensureDir('.github/workflows');
-        writeFileSync(gcPath, renderGcWorkflowTemplate());
+        writeFileSync(gcPath, renderGcWorkflowTemplate({ postmanRegion: inputs.postmanRegion, postmanStack: inputs.postmanStack }));
       }
     }
   }
@@ -4192,7 +4205,7 @@ async function runRepoSyncInner(
       const tag = await dependencies.postman.tagSpecVersion(inputs.specId, tagName);
       outputs['spec-version-tag'] = tag.name || tagName;
       if (tag.id) {
-        outputs['spec-version-url'] = `https://web.postman.co/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(tag.id)}&versionLabel=${encodeURIComponent(tag.name || tagName)}`;
+        outputs['spec-version-url'] = `${resolveWebBaseUrl(inputs)}/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(tag.id)}&versionLabel=${encodeURIComponent(tag.name || tagName)}`;
       }
       dependencies.core.info(`Tagged spec version at finalize: ${tag.name || tagName}`);
     } catch (error) {
@@ -4216,7 +4229,7 @@ async function runRepoSyncInner(
           (latest.name === tagName || /\([0-9a-f]{7}\)$/.test(latest.name) || /^[0-9a-f]{7}$/.test(latest.name))
         ) {
           outputs['spec-version-tag'] = latest.name;
-          outputs['spec-version-url'] = `https://web.postman.co/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(latest.id)}&versionLabel=${encodeURIComponent(latest.name)}`;
+          outputs['spec-version-url'] = `${resolveWebBaseUrl(inputs)}/workspace/${encodeURIComponent(inputs.workspaceId)}/specification/${encodeURIComponent(inputs.specId)}?tagId=${encodeURIComponent(latest.id)}&versionLabel=${encodeURIComponent(latest.name)}`;
           dependencies.core.info(`Latest changelog group already tagged as "${latest.name}"; adopting.`);
         } else if (listError) {
           dependencies.core.warning(
@@ -4339,8 +4352,10 @@ export async function resolvePostmanApiKeyAndTeamId(
 
     const internalIntegration = createInternalIntegrationAdapter({
       accessToken: inputs.postmanAccessToken,
+      apiBaseUrl: inputs.postmanApiBase,
       backend: inputs.integrationBackend,
       bifrostBaseUrl: inputs.postmanBifrostBase,
+      webBaseUrl: resolveWebBaseUrl(inputs),
       workerBaseUrl: inputs.postmanWorkerBase,
       orgMode: inputs.orgMode,
       teamId,
@@ -4661,11 +4676,11 @@ export function createRepoSyncDependencies(
 
   const internalIntegration = createInternalIntegrationAdapter({
     accessToken: inputs.postmanAccessToken,
-    // Live accessor so a gateway-triggered re-mint propagates to the
-    // governance / workspace-link / identity Bifrost calls too.
     getAccessToken: () => tokenProvider.current(),
+    apiBaseUrl: inputs.postmanApiBase,
     backend: inputs.integrationBackend,
     bifrostBaseUrl: inputs.postmanBifrostBase,
+    webBaseUrl: resolveWebBaseUrl(inputs),
     workerBaseUrl: inputs.postmanWorkerBase,
     orgMode: inputs.orgMode,
     teamId: resolved.teamId,

@@ -1,3 +1,8 @@
+import {
+  parsePostmanRegion,
+  parsePostmanStack,
+  resolvePostmanEndpoints
+} from '@postman-cs/automation-core';
 import { POSTMAN_ENDPOINT_PROFILES } from './postman/base-urls.js';
 import { environmentFileName } from './postman/environment-yaml.js';
 import type { GitProvider } from './repo/context.js';
@@ -36,12 +41,9 @@ function validateHttpsInstallUrl(url: string): string {
   return url;
 }
 
-function resolvePostmanRegion(postmanRegionOption: string | undefined): string {
-  const postmanRegion = String(postmanRegionOption || '').trim() || 'us';
-  if (!['us', 'eu'].includes(postmanRegion)) {
-    throw new Error('postman-region must be one of: us, eu; got: ' + postmanRegion);
-  }
-  return postmanRegion;
+export interface GcWorkflowTemplateOptions {
+  postmanRegion?: string;
+  postmanStack?: string;
 }
 
 function resolveCiRunnerOs(runnerOsOption: string | undefined): CiRunnerOs {
@@ -73,7 +75,7 @@ export function renderCiWorkflowTemplate(options: CiWorkflowTemplateOptions = {}
   const rawUrl =
     String(options.postmanCliInstallUrl || '').trim() || DEFAULT_POSTMAN_CLI_INSTALL_URL;
   const installUrl = validateHttpsInstallUrl(rawUrl);
-  const postmanRegion = resolvePostmanRegion(options.postmanRegion);
+  const postmanRegion = parsePostmanRegion(options.postmanRegion);
   return buildCiWorkflowLines(
     installUrl,
     postmanRegion,
@@ -529,7 +531,15 @@ function buildAdoCiWorkflowLines(
   ];
 }
 
-export function renderGcWorkflowTemplate(): string {
+export function renderGcWorkflowTemplate(options: GcWorkflowTemplateOptions = {}): string {
+  const postmanRegion = parsePostmanRegion(options.postmanRegion);
+  const postmanStack = parsePostmanStack(options.postmanStack);
+  resolvePostmanEndpoints(postmanStack, postmanRegion);
+  const endpointArgs = [
+    ...(postmanRegion !== 'us' ? [`--postman-region ${postmanRegion}`] : []),
+    ...(postmanStack !== 'prod' ? [`--postman-stack ${postmanStack}`] : [])
+  ];
+  const endpointSuffix = endpointArgs.length > 0 ? ` ${endpointArgs.join(' ')}` : '';
   return [
   'name: Postman Preview GC',
   'on:',
@@ -571,9 +581,9 @@ export function renderGcWorkflowTemplate(): string {
   '          # provider ambient credential (GITHUB_TOKEN via git ls-remote) for branch existence.',
   '          # Daily scheduled run is the retention executor (TTL contract of last resort).',
   '          if [ -n "${{ inputs.branch }}" ]; then',
-  '            npx @postman-cs/onboarding-repo-sync gc --branch "${{ inputs.branch }}" --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"',
+  `            npx @postman-cs/onboarding-repo-sync gc --branch "\${{ inputs.branch }}" --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"${endpointSuffix}`,
   '          else',
-  '            npx @postman-cs/onboarding-repo-sync gc --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"',
+  `            npx @postman-cs/onboarding-repo-sync gc --workspace-id "$POSTMAN_WORKSPACE_ID" --repo-url "$REPO_URL"${endpointSuffix}`,
   '          fi',
   '      - name: Orphan audit summary (job summary)',
   '        if: always()',
@@ -595,7 +605,7 @@ export function getCiWorkflowTemplate(
     const rawUrl = runnerOs === 'windows'
       ? String(options.postmanCliWindowsInstallUrl || '').trim() || DEFAULT_POSTMAN_CLI_WINDOWS_INSTALL_URL
       : String(options.postmanCliInstallUrl || '').trim() || DEFAULT_POSTMAN_CLI_INSTALL_URL;
-    const postmanRegion = resolvePostmanRegion(options.postmanRegion);
+    const postmanRegion = parsePostmanRegion(options.postmanRegion);
     const installUrl = validateHttpsInstallUrl(rawUrl);
     const privateMockAuth = options.privateMockAuth === true;
     return (runnerOs === 'windows'

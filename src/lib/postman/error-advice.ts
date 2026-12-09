@@ -1,8 +1,9 @@
-import type { HttpError } from '@postman-cs/automation-core';
+import { POSTMAN_ENDPOINTS, type HttpError } from '@postman-cs/automation-core';
 import type { SecretMasker } from '../secrets.js';
 
 export interface ErrorAdviceContext {
   operation: string;
+  apiBaseUrl?: string;
   hasAccessToken: boolean;
   sessionTeamId?: string;
   sessionRoles?: string[];
@@ -22,11 +23,15 @@ const WORKSPACE_PERSONAL_ONLY_ADVICE =
   'The Postman API does not allow creating team workspaces at the organization level. ' +
   'Use the workspace-team-id input to specify which sub-team should own this workspace.';
 
-function expiryAdvice(code: 'UNAUTHENTICATED' | 'authenticationError'): string {
+function expiryAdvice(
+  code: 'UNAUTHENTICATED' | 'authenticationError',
+  apiBaseUrl?: string
+): string {
+  const apiBase = String(apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, '');
   return (
     `postman: Bifrost rejected the access token (${code}). ` +
     'Service-account access tokens expire after about 1 to 1.5 hours; this run likely outlived its token. ' +
-    'Re-mint a fresh token (postman-resolve-service-token-action, or POST https://api.getpostman.com/service-account-tokens) and re-run. ' +
+    `Re-mint a fresh token (postman-resolve-service-token-action, or POST ${apiBase}/service-account-tokens) and re-run. ` +
     'If it was just minted, confirm postman-access-token is the token for the same parent org as postman-api-key.'
   );
 }
@@ -50,10 +55,10 @@ function forbiddenAdvice(ctx: ErrorAdviceContext): string {
 
 function buildAdvice(status: number, body: string, ctx: ErrorAdviceContext): string | undefined {
   if (body.includes('UNAUTHENTICATED')) {
-    return expiryAdvice('UNAUTHENTICATED');
+    return expiryAdvice('UNAUTHENTICATED', ctx.apiBaseUrl);
   }
   if (body.includes('authenticationError')) {
-    return expiryAdvice('authenticationError');
+    return expiryAdvice('authenticationError', ctx.apiBaseUrl);
   }
   if (body.includes('Only personal workspaces')) {
     return WORKSPACE_PERSONAL_ONLY_ADVICE;
