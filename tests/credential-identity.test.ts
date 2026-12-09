@@ -738,4 +738,29 @@ describe('event-based session retry', () => {
       capture.warnings.some((entry) => entry.includes('iapub was unreachable after retries'))
     ).toBe(true);
   });
+
+  it('interpolates the EU API base URL into credential recovery advice', async () => {
+    const mismatch = crossCheckIdentities({
+      apiBaseUrl: 'https://api.eu.postman.com',
+      pmak: { source: 'pmak/me', teamId: 'team-a' },
+      session: { source: 'iapub/sessions', teamId: 'team-b' },
+      mode: 'enforce',
+      mask: passthroughMask
+    });
+    expect(mismatch.message).toContain('POST https://api.eu.postman.com/service-account-tokens');
+
+    const capture = createLogCapture();
+    await expect(
+      runCredentialPreflight({
+        apiBaseUrl: 'https://api.eu.postman.com',
+        iapubBaseUrl: 'https://iapub.eu.postman.co',
+        postmanAccessToken: 'access-token-eu-expired',
+        mode: 'enforce',
+        mask: passthroughMask,
+        log: capture.log,
+        fetchImpl: vi.fn<typeof fetch>(async () => new Response('expired', { status: 401 })),
+        sleepImpl: async () => undefined
+      })
+    ).rejects.toThrow('POST https://api.eu.postman.com/service-account-tokens');
+  });
 });

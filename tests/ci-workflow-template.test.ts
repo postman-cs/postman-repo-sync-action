@@ -12,6 +12,8 @@ import {
   renderGcWorkflowTemplate
 } from '../src/lib/ci-workflow-template.js';
 import { environmentFileName } from '../src/lib/postman/environment-yaml.js';
+import { parseCliArgs } from '../src/cli.js';
+import { resolveInputs } from '../src/index.js';
 
 type ExecPwshOptions = {
   cwd?: string;
@@ -996,6 +998,60 @@ describe('renderGcWorkflowTemplate', () => {
     expect(workflow).toContain('cron: "0 2 * * *"');
     expect(workflow).toContain('cli.cjs gc');
     expect(workflow).toContain('gc-summary-json');
+    expect(workflow).not.toContain('--postman-region');
+    expect(workflow).not.toContain('--postman-stack');
+  });
+
+  it('propagates EU region and beta stack flags into generated GC invocations and parses through CLI input resolution', () => {
+    expect(renderCiWorkflowTemplate({ postmanRegion: 'EU' })).toContain('--region eu');
+
+    const euWorkflow = renderGcWorkflowTemplate({ postmanRegion: 'EU' });
+    expect(parse(euWorkflow)).toMatchObject({ name: 'Postman Preview GC' });
+    const euLines = euWorkflow
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('npx @postman-cs/onboarding-repo-sync gc '));
+    expect(euLines).toHaveLength(2);
+    for (const line of euLines) {
+      expect(line).toContain('--postman-region eu');
+      expect(line).not.toContain('--postman-stack');
+      const flags = line
+        .replace(/^npx @postman-cs\/onboarding-repo-sync gc /, '')
+        .replace(/--branch "\$\{\{ inputs\.branch \}\}" /, '')
+        .replace('"$POSTMAN_WORKSPACE_ID"', 'ws-eu')
+        .replace('"$REPO_URL"', 'https://github.com/acme/eu-svc')
+        .split(/\s+/);
+      const inputs = resolveInputs(parseCliArgs(flags, {}).inputEnv);
+      expect(inputs.postmanRegion).toBe('eu');
+      expect(inputs.postmanApiBase).toBe('https://api.eu.postman.com');
+      expect(inputs.postmanBifrostBase).toBe('https://bifrost-premium-https.gw.eu.postman.com');
+      expect(inputs.postmanIapubBase).toBe('https://iapub.eu.postman.co');
+    }
+
+    const betaWorkflow = renderGcWorkflowTemplate({ postmanStack: 'BETA' });
+    expect(parse(betaWorkflow)).toMatchObject({ name: 'Postman Preview GC' });
+    const betaLines = betaWorkflow
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('npx @postman-cs/onboarding-repo-sync gc '));
+    expect(betaLines).toHaveLength(2);
+    for (const line of betaLines) {
+      expect(line).toContain('--postman-stack beta');
+      expect(line).not.toContain('--postman-region');
+      const flags = line
+        .replace(/^npx @postman-cs\/onboarding-repo-sync gc /, '')
+        .replace(/--branch "\$\{\{ inputs\.branch \}\}" /, '')
+        .replace('"$POSTMAN_WORKSPACE_ID"', 'ws-beta')
+        .replace('"$REPO_URL"', 'https://github.com/acme/beta-svc')
+        .split(/\s+/);
+      const inputs = resolveInputs(parseCliArgs(flags, {}).inputEnv);
+      expect(inputs.postmanStack).toBe('beta');
+      expect(inputs.postmanApiBase).toBe('https://api.getpostman-beta.com');
+    }
+
+    expect(() =>
+      renderGcWorkflowTemplate({ postmanStack: 'beta', postmanRegion: 'eu' })
+    ).toThrow(/postman-region=eu/);
   });
 });
 

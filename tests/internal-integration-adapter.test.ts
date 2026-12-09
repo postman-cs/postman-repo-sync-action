@@ -453,6 +453,42 @@ describe('internal integration adapter', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it('uses the configured EU webBaseUrl in visible workspace conflict messages', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(
+        {
+          error: {
+            status: 400,
+            name: 'invalidParamError',
+            message: 'File system with this repo and path already exists',
+            meta: { workspaceId: 'ws-eu-stale' }
+          }
+        },
+        { status: 400 }
+      ))
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { id: 'ws-eu-stale', name: 'EU Payments Service' } })
+      );
+    const adapter = createInternalIntegrationAdapter({
+      backend: 'bifrost',
+      accessToken: 'token-eu',
+      teamId: '11430732',
+      apiBaseUrl: 'https://api.eu.postman.com',
+      webBaseUrl: 'https://go.eu.postman.co',
+      fetchImpl
+    });
+
+    await expect(
+      adapter.connectWorkspaceToRepository(
+        'ws-eu',
+        'https://github.com/postman-cs/repo-sync-demo'
+      )
+    ).rejects.toThrow(
+      /already linked to workspace ws-eu-stale.*EU Payments Service.*https:\/\/go\.eu\.postman\.co\/workspace\/ws-eu-stale/s
+    );
+  });
+
   it('explains invisible conflicting workspaces and points at workspace-team-id', async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()

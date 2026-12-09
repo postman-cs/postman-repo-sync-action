@@ -192,4 +192,31 @@ describe('repo-sync emulator endpoint profile fail-closed validation', () => {
       ).toThrow(envName);
     }
   );
+
+  it.each([
+    'http://169.254.169.254/latest',
+    'http://10.0.0.8/api',
+    'https://attacker.example/api'
+  ])('rejects a non-loopback emulator endpoint %s', (value) => {
+    expect(() =>
+      resolvePostmanEndpointProfile(
+        'prod',
+        'us',
+        armed({ ...COMPLETE_OVERRIDES, [ENDPOINT_OVERRIDE_ENV.apiBaseUrl]: value })
+      )
+    ).toThrow(/ENDPOINT_PROFILE_OVERRIDE_INVALID.*loopback/);
+  });
+
+  it.each(['http://localhost:8081/api', 'http://127.0.0.2:8081/api', 'https://[::1]:8443/api'])(
+    'accepts loopback emulator endpoint %s',
+    (value) => {
+      expect(
+        resolvePostmanEndpointProfile(
+          'prod',
+          'us',
+          armed({ ...COMPLETE_OVERRIDES, [ENDPOINT_OVERRIDE_ENV.apiBaseUrl]: value })
+        ).apiBaseUrl
+      ).toBe(value);
+    }
+  );
 });

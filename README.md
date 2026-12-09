@@ -221,7 +221,7 @@ with:
 | `spec-id` | Spec Hub UID emitted by bootstrap's spec-id output. When set, it is persisted into .postman/resources.yaml cloudResources so later runs and the generated CI workflow can resolve the spec without re-discovery. | no |  |
 | `spec-content-changed` | Whether bootstrap changed canonical spec content. Native Spec Hub tag publication is skipped on no-op syncs. | no | `true` |
 | `spec-path` | Optional repo-root-relative path to the local OpenAPI file. Recorded in .postman/resources.yaml and .postman/workflows.yaml metadata so the committed artifacts point back at the spec source in this repository; the file itself is not uploaded by this action. | no |  |
-| `postman-region` | Postman data residency region for public API and Postman CLI calls. One of: us or eu. | no | `us` |
+| `postman-region` | Postman data residency region for API, gateway, identity, and Postman CLI calls. One of: us or eu. | no | `us` |
 <!-- inputs-table:end -->
 
 ## Outputs

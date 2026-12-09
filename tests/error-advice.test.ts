@@ -189,4 +189,13 @@ describe('error advice', () => {
     expect(fromBody?.message).toContain(REDACTED);
     expect(fromBody?.message).not.toContain('fake-token-abc123');
   });
+
+  it('interpolates the EU API base URL into token expiry advice', () => {
+    const httpErr = bifrostHttpError(401, '{"error":{"code":"UNAUTHENTICATED"}}');
+    const advised = adviseFromHttpError(
+      httpErr,
+      createContext({ apiBaseUrl: 'https://api.eu.postman.com' })
+    );
+    expect(advised?.message).toContain('POST https://api.eu.postman.com/service-account-tokens');
+  });
 });

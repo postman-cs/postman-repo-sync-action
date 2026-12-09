@@ -356,7 +356,7 @@ export const postmanRepoSyncActionContract: {
       required: false
     },
     'postman-region': {
-      description: 'Postman data residency region for public API and Postman CLI calls. One of: us or eu.',
+      description: 'Postman data residency region for API, gateway, identity, and Postman CLI calls. One of: us or eu.',
       required: false,
       default: 'us',
       allowedValues: ['us', 'eu']
